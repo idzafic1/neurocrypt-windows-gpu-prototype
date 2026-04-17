@@ -12,19 +12,31 @@ This upgraded prototype now supports:
 
 ## 0) One-click scripts for Windows 11 laptop
 
-1) Setup environment (detects NVIDIA and installs GPU torch if available):
+1) Install Python 3.11 on Windows 11:
+
+```powershell
+.\install_python_windows11.ps1
+```
+
+2) Install modules into local venv (auto-selects GPU torch when available):
+
+```powershell
+.\install_modules_windows11.ps1
+```
+
+3) Setup environment (legacy all-in-one setup script):
 
 ```powershell
 .\setup_windows11_gpu.ps1
 ```
 
-2) Run tuning + long training + crypto verification:
+4) Run tuning + long training + crypto verification:
 
 ```powershell
 .\run_experiments.ps1
 ```
 
-2b) Run paper-guided multi-config sweep (multi-seed ranking):
+5) Run paper-guided multi-config sweep (multi-seed ranking):
 
 ```powershell
 .\run_paper_sweep.ps1 -Seeds "13,23,33"
@@ -35,7 +47,18 @@ This generates unified ranking outputs:
 - `outputs/sweep_summary.csv`
 - `outputs/sweep_summary.json`
 
-3) Publish to GitHub (after `gh auth login`):
+6) Run final long benchmark using the best sweep preset:
+
+```powershell
+.\run_final_best_benchmark.ps1 -Seeds "13,23,33"
+```
+
+This generates final consolidated benchmark files:
+- `outputs/final_best_multiseed_summary.md`
+- `outputs/final_best_multiseed_summary.csv`
+- `outputs/final_best_multiseed_summary.json`
+
+7) Publish to GitHub (after `gh auth login`):
 
 ```powershell
 .\publish_github.ps1 -RepoName "neurocrypt-windows-gpu-prototype" -Visibility public -SkipOutputs
