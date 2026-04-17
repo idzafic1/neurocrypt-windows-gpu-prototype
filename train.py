@@ -12,7 +12,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 from torch.optim import AdamW
-from torch.optim.lr_scheduler import ReduceLROnPlateau
+from torch.optim.lr_scheduler import CosineAnnealingWarmRestarts, ReduceLROnPlateau
 from torch.utils.data import DataLoader, Dataset, Subset
 
 from keygen import hamming_distance, key_entropy_bits, key_min_entropy_bits
@@ -452,13 +452,21 @@ def train_once(args: argparse.Namespace, run_name: str, epochs: int) -> Dict:
     model = NeuroCryptNet(config).to(device)
 
     optimizer = AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
-    scheduler = ReduceLROnPlateau(
-        optimizer,
-        mode="min",
-        factor=args.lr_decay,
-        patience=args.lr_patience,
-        min_lr=args.min_lr,
-    )
+    if args.scheduler == "cosine_restart":
+        scheduler = CosineAnnealingWarmRestarts(
+            optimizer,
+            T_0=args.cosine_t0,
+            T_mult=args.cosine_tmult,
+            eta_min=args.min_lr,
+        )
+    else:
+        scheduler = ReduceLROnPlateau(
+            optimizer,
+            mode="min",
+            factor=args.lr_decay,
+            patience=args.lr_patience,
+            min_lr=args.min_lr,
+        )
 
     out_dir = Path(args.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -483,13 +491,19 @@ def train_once(args: argparse.Namespace, run_name: str, epochs: int) -> Dict:
         epoch_loss = 0.0
         epoch_components = defaultdict(float)
 
+        if args.temp_anneal_epochs > 0:
+            progress = min(1.0, max(0.0, (epoch - 1) / float(args.temp_anneal_epochs)))
+            temperature_now = args.temperature + (args.temperature_end - args.temperature) * progress
+        else:
+            temperature_now = args.temperature
+
         for view_a, view_b, labels in train_loader:
             view_a = view_a.to(device)
             view_b = view_b.to(device)
             labels = labels.to(device)
 
-            out_a = model(view_a, temperature=args.temperature)
-            out_b = model(view_b, temperature=args.temperature)
+            out_a = model(view_a, temperature=temperature_now)
+            out_b = model(view_b, temperature=temperature_now)
 
             emb_join = torch.cat([out_a["embedding"], out_b["embedding"]], dim=0)
             labels_join = torch.cat([labels, labels], dim=0)
@@ -535,7 +549,10 @@ def train_once(args: argparse.Namespace, run_name: str, epochs: int) -> Dict:
             target_entropy=args.target_entropy,
             entropy_weight=args.objective_entropy_weight,
         )
-        scheduler.step(objective)
+        if args.scheduler == "cosine_restart":
+            scheduler.step(epoch - 1)
+        else:
+            scheduler.step(objective)
 
         lr_now = float(optimizer.param_groups[0]["lr"])
         denom = max(1, len(train_loader))
@@ -543,6 +560,7 @@ def train_once(args: argparse.Namespace, run_name: str, epochs: int) -> Dict:
         row = {
             "epoch": epoch,
             "train_loss": epoch_loss / denom,
+            "temperature": temperature_now,
             "loss_supcon": epoch_components["supcon"] / denom,
             "loss_triplet": epoch_components["triplet"] / denom,
             "loss_entropy": epoch_components["entropy"] / denom,
@@ -556,7 +574,8 @@ def train_once(args: argparse.Namespace, run_name: str, epochs: int) -> Dict:
         print(
             f"Epoch {epoch:03d} | loss={row['train_loss']:.4f} "
             f"| Lsup={row['loss_supcon']:.4f} | Ltri={row['loss_triplet']:.4f} "
-            f"| Lent={row['loss_entropy']:.4f} | Lstab={row['loss_stability']:.4f} | lr={lr_now:.2e}"
+            f"| Lent={row['loss_entropy']:.4f} | Lstab={row['loss_stability']:.4f} "
+            f"| T={temperature_now:.3f} | lr={lr_now:.2e}"
         )
         print(
             f"            metrics: stability={metrics['key_stability']:.4f} entropy={metrics['bit_entropy']:.4f} "
@@ -600,7 +619,8 @@ def train_once(args: argparse.Namespace, run_name: str, epochs: int) -> Dict:
         "history_len": len(history),
     }
     torch.save(payload, best_ckpt_path)
-    torch.save(payload, default_ckpt_path)
+    if not args.skip_default_checkpoint:
+        torch.save(payload, default_ckpt_path)
 
     final_payload = {
         "model_state": copy.deepcopy(model.state_dict()),
@@ -619,7 +639,8 @@ def train_once(args: argparse.Namespace, run_name: str, epochs: int) -> Dict:
         print("[Plot] matplotlib not available; skipping curve plot image.")
 
     print(f"Saved best checkpoint: {best_ckpt_path}")
-    print(f"Saved default checkpoint: {default_ckpt_path}")
+    if not args.skip_default_checkpoint:
+        print(f"Saved default checkpoint: {default_ckpt_path}")
     print(f"Saved final checkpoint: {final_ckpt_path}")
     print(f"Saved history CSV: {csv_path}")
     print(f"Saved history JSON: {json_path}")
@@ -768,6 +789,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--pretrained-backbone", action="store_true")
 
     parser.add_argument("--temperature", type=float, default=0.85)
+    parser.add_argument("--temperature-end", type=float, default=0.85)
+    parser.add_argument("--temp-anneal-epochs", type=int, default=0)
     parser.add_argument("--supcon-temp", type=float, default=0.07)
     parser.add_argument("--triplet-margin", type=float, default=0.7)
     parser.add_argument("--noise-std", type=float, default=0.08)
@@ -787,9 +810,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--target-entropy", type=float, default=0.9)
     parser.add_argument("--objective-entropy-weight", type=float, default=0.25)
 
+    parser.add_argument("--scheduler", type=str, default="plateau", choices=["plateau", "cosine_restart"])
     parser.add_argument("--lr-decay", type=float, default=0.5)
     parser.add_argument("--lr-patience", type=int, default=3)
     parser.add_argument("--min-lr", type=float, default=1.0e-5)
+    parser.add_argument("--cosine-t0", type=int, default=10)
+    parser.add_argument("--cosine-tmult", type=int, default=2)
 
     parser.add_argument("--early-stopping", action="store_true")
     parser.add_argument("--early-patience", type=int, default=6)
@@ -800,6 +826,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--final-epochs", type=int, default=24)
 
     parser.add_argument("--output-dir", type=str, default="outputs")
+    parser.add_argument("--run-name", type=str, default="neurocrypt_single_run")
+    parser.add_argument("--skip-default-checkpoint", action="store_true")
     return parser.parse_args()
 
 
@@ -809,8 +837,7 @@ def main() -> None:
     if args.auto_tune_trials > 0:
         run_auto_tune_and_train(args)
     else:
-        run_name = "neurocrypt_single_run"
-        train_once(args, run_name=run_name, epochs=args.epochs)
+        train_once(args, run_name=args.run_name, epochs=args.epochs)
 
 
 if __name__ == "__main__":

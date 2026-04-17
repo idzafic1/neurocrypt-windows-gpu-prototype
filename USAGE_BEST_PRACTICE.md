@@ -24,6 +24,17 @@ This upgraded prototype now supports:
 .\run_experiments.ps1
 ```
 
+2b) Run paper-guided multi-config sweep (multi-seed ranking):
+
+```powershell
+.\run_paper_sweep.ps1 -Seeds "13,23,33"
+```
+
+This generates unified ranking outputs:
+- `outputs/sweep_summary.md`
+- `outputs/sweep_summary.csv`
+- `outputs/sweep_summary.json`
+
 3) Publish to GitHub (after `gh auth login`):
 
 ```powershell
