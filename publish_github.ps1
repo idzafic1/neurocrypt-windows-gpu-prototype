@@ -13,6 +13,13 @@ function Write-Step($msg) {
     Write-Host "`n=== $msg ===" -ForegroundColor Cyan
 }
 
+function Invoke-CheckedNative([string]$Command, [string[]]$Arguments) {
+    & $Command @Arguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "Command failed: $Command $($Arguments -join ' ')"
+    }
+}
+
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     throw "git not found. Install Git first."
 }
@@ -29,20 +36,21 @@ Write-Step "Checking GitHub authentication"
 $authOk = $true
 try {
     gh auth status | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        $authOk = $false
+    }
 }
 catch {
     $authOk = $false
 }
 
 if (-not $authOk) {
-    Write-Host "You are not logged into GitHub CLI yet." -ForegroundColor Yellow
-    Write-Host "Running: gh auth login" -ForegroundColor Yellow
-    gh auth login
+    throw "GitHub CLI is not authenticated. Run 'gh auth login' first, then rerun this script."
 }
 
 Write-Step "Preparing git repository"
 if (-not (Test-Path ".git")) {
-    git init
+    Invoke-CheckedNative -Command "git" -Arguments @("init")
 }
 
 if (-not (Test-Path ".gitignore")) {
@@ -58,14 +66,17 @@ outputs/*.csv
 }
 
 if ($SkipOutputs) {
-    git add .
+    Invoke-CheckedNative -Command "git" -Arguments @("add", ".")
 }
 else {
-    git add .
+    Invoke-CheckedNative -Command "git" -Arguments @("add", ".")
 }
 
 try {
-    git commit -m $CommitMessage
+    & git commit -m $CommitMessage
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "Commit may already exist or nothing changed; continuing." -ForegroundColor Yellow
+    }
 }
 catch {
     Write-Host "Commit may already exist or nothing changed; continuing." -ForegroundColor Yellow
@@ -74,12 +85,12 @@ catch {
 Write-Step "Creating GitHub repository and pushing"
 $currentRemotes = git remote
 if ($currentRemotes -notcontains $RemoteName) {
-    gh repo create $RepoName --$Visibility --source . --remote $RemoteName --push
+    Invoke-CheckedNative -Command "gh" -Arguments @("repo", "create", $RepoName, "--$Visibility", "--source", ".", "--remote", $RemoteName, "--push")
 }
 else {
-    git branch -M main
-    git push -u $RemoteName main
+    Invoke-CheckedNative -Command "git" -Arguments @("branch", "-M", "main")
+    Invoke-CheckedNative -Command "git" -Arguments @("push", "-u", $RemoteName, "main")
 }
 
 Write-Step "Publish complete"
-gh repo view --web
+Invoke-CheckedNative -Command "gh" -Arguments @("repo", "view", "--web")

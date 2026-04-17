@@ -8,6 +8,27 @@ This upgraded prototype now supports:
 - stronger backbones: custom_cnn, resnet18, resnet50, efficientnet_b0
 - automatic hyperparameter search and best-run selection
 - early stopping + LR scheduler + saved training curves
+- one-click Windows GPU setup and repository publishing scripts
+
+## 0) One-click scripts for Windows 11 laptop
+
+1) Setup environment (detects NVIDIA and installs GPU torch if available):
+
+```powershell
+.\setup_windows11_gpu.ps1
+```
+
+2) Run tuning + long training + crypto verification:
+
+```powershell
+.\run_experiments.ps1
+```
+
+3) Publish to GitHub (after `gh auth login`):
+
+```powershell
+.\publish_github.ps1 -RepoName "neurocrypt-windows-gpu-prototype" -Visibility public -SkipOutputs
+```
 
 ## 1) Recommended training presets
 
