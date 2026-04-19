@@ -1,169 +1,195 @@
 # NeuroCrypt Prototype: Best-Use Guide
 
-This upgraded prototype now supports:
-- stronger objectives: supervised contrastive + triplet + entropy + stability
-- richer metrics: BER, GAR, FAR, FRR, EER, Shannon entropy, min-entropy
-- stronger ECC path: BCH fuzzy extractor when bchlib is available (fallback: Hamming)
-- dataset modes: synthetic and folder-based biometric datasets
-- stronger backbones: custom_cnn, resnet18, resnet50, efficientnet_b0
-- automatic hyperparameter search and best-run selection
-- early stopping + LR scheduler + saved training curves
-- one-click Windows GPU setup and repository publishing scripts
+Paper: Sharma et al., "NeuroCrypt: Entropy-Constrained Neural Key Generation via Contrastive
+Learning and Fuzzy Extraction from Biometrics", IEEE Access, 2025.
+DOI: 10.1109/ACCESS.2025.3628173
 
-## 0) One-click scripts for Windows 11 laptop
+## Architecture Overview
 
-1) Install Python 3.11 on Windows 11:
-
-```powershell
-.\install_python_windows11.ps1
+```
+Biometric Image → CNN Encoder → GAP → Embedding z ∈ R^256
+                                          ↓
+                           Key Projection Dφ(z) = Wd·z + bd (Eq. 2)
+                                          ↓
+                           Quantization: tanh(α·(v−μ)) → K ∈ {0,1}^256 (Eq. 3-4)
+                                          ↓
+                           Error-Correcting Codes (BCH) → Stable Key
+                                          ↓
+                           HKDF-SHA256 → AES-256 Cryptographic Key
 ```
 
-2) Install modules into local venv (auto-selects GPU torch when available):
+**Loss function** (Eq. 8): `L_total = λ1·L_entropy + λ2·L_rep + λ3·L_cls`
+- L_entropy: Shannon entropy maximization (per-bit uniformity)
+- L_rep: Supervised contrastive + batch-hard triplet loss
+- L_cls: Cross-entropy identity classification
+- Plus: stability loss (intra-user consistency) + orthogonality regularizer
 
-```powershell
-.\install_modules_windows11.ps1
-```
+## 0) Quick Start on Windows 11
 
-3) Setup environment (legacy all-in-one setup script):
-
+### Step 1: Setup environment
 ```powershell
 .\setup_windows11_gpu.ps1
 ```
 
-4) Run tuning + long training + crypto verification:
-
+### Step 2: Quick validation (5 min, synthetic data)
 ```powershell
-.\run_experiments.ps1
+.\train_quick_test.ps1
 ```
 
-5) Run paper-guided multi-config sweep (multi-seed ranking):
-
+### Step 3: Full paper-aligned training
 ```powershell
-.\run_paper_sweep.ps1 -Seeds "13,23,33"
+# Synthetic data (no download needed):
+.\train_full_paper.ps1 -Dataset synthetic -Epochs 200
+
+# Real face data (auto-downloads LFW, ~173MB):
+.\train_full_paper.ps1 -Dataset lfw -Epochs 200
+
+# Quick face data (auto-downloads AT&T, ~3MB):
+.\train_full_paper.ps1 -Dataset att -Epochs 100
 ```
 
-This generates unified ranking outputs:
-- `outputs/sweep_summary.md`
-- `outputs/sweep_summary.csv`
-- `outputs/sweep_summary.json`
-
-6) Run final long benchmark using the best sweep preset:
+## 1) Downloading Real Datasets
 
 ```powershell
-.\run_final_best_benchmark.ps1 -Seeds "13,23,33"
+# LFW — 13K+ face images, similar to paper's FaceScrub
+& .venv\Scripts\python.exe download_dataset.py --dataset lfw --output-dir datasets/lfw --min-images 5
+
+# AT&T/ORL — 400 face images, 40 people (quick test)
+& .venv\Scripts\python.exe download_dataset.py --dataset att --output-dir datasets/att
 ```
 
-This generates final consolidated benchmark files:
-- `outputs/final_best_multiseed_summary.md`
-- `outputs/final_best_multiseed_summary.csv`
-- `outputs/final_best_multiseed_summary.json`
-
-7) Publish to GitHub (after `gh auth login`):
-
+After downloading, train with:
 ```powershell
-.\publish_github.ps1 -RepoName "neurocrypt-windows-gpu-prototype" -Visibility public -SkipOutputs
+& .venv\Scripts\python.exe train.py --dataset folder --dataset-root datasets/lfw --grayscale --epochs 200
 ```
 
-## 1) Recommended training presets
+## 2) Paper-Aligned Training (Section V-B)
 
-### A) Fast local baseline (CPU-safe)
+Exact settings from the paper:
 
 ```powershell
-& "c:/Users/dzafi/OneDrive/Desktop/tmpIdea/.venv/Scripts/python.exe" "train.py" \
-  --dataset synthetic --grayscale \
-  --num-users 40 --samples-per-user 12 \
-  --epochs 12 --batch-size 64 \
-  --backbone custom_cnn \
-  --output-dir outputs
+& .venv\Scripts\python.exe train.py `
+    --dataset synthetic --grayscale `
+    --num-users 48 --samples-per-user 14 `
+    --epochs 200 --batch-size 64 `
+    --backbone custom_cnn `
+    --quantization-mode tanh_paper `
+    --alpha-start 1.0 --alpha-end 10.0 --alpha-anneal-epochs 50 `
+    --lr 1e-4 --scheduler cosine_restart --min-lr 1e-6 `
+    --lambda-supcon 1.0 --lambda-triplet 0.5 `
+    --lambda-entropy 1.0 --lambda-stability 0.5 `
+    --lambda-cls 0.5 --lambda-ortho 0.01 `
+    --supcon-temp 0.1 --triplet-margin 0.5 `
+    --early-stopping --early-patience 15 `
+    --output-dir outputs
 ```
 
-### B) Stronger representation learning (if internet/GPU available)
+### With pretrained backbone (when Internet/GPU available)
 
 ```powershell
-& "c:/Users/dzafi/OneDrive/Desktop/tmpIdea/.venv/Scripts/python.exe" "train.py" \
-  --dataset synthetic --grayscale \
-  --num-users 60 --samples-per-user 14 \
-  --epochs 20 --batch-size 64 \
-  --backbone resnet18 --pretrained-backbone \
-  --embedding-dim 512 \
-  --lambda-supcon 1.2 --lambda-triplet 0.7 --lambda-entropy 0.8 --lambda-stability 1.1 \
-  --output-dir outputs
+& .venv\Scripts\python.exe train.py `
+    --dataset folder --dataset-root datasets/lfw --grayscale `
+    --epochs 200 --batch-size 48 `
+    --backbone resnet18 --pretrained-backbone `
+    --quantization-mode tanh_paper `
+    --output-dir outputs
 ```
 
-### C) Real folder dataset (FaceScrub-like)
-
-Folder structure:
-- dataset_root/person_A/*.jpg
-- dataset_root/person_B/*.jpg
-- ...
+## 3) Evaluation — Thesis-Ready Results
 
 ```powershell
-& "c:/Users/dzafi/OneDrive/Desktop/tmpIdea/.venv/Scripts/python.exe" "train.py" \
-  --dataset folder --dataset-root "C:/path/to/biometric_dataset" \
-  --grayscale \
-  --epochs 18 --batch-size 48 \
-  --backbone resnet18 --pretrained-backbone \
-  --output-dir outputs
+# Full evaluation with ROC curves, distance distributions, entropy plots
+& .venv\Scripts\python.exe evaluate.py `
+    --checkpoint outputs/neurocrypt_checkpoint.pt `
+    --dataset synthetic --num-users 48 --samples-per-user 14 `
+    --output-dir outputs
 ```
 
-## 2) Crypto demo with regenerated key
+Generates:
+- `eval_results_*.md` — Metrics table matching paper Table 3
+- `roc_curve_*.png` — ROC curve matching paper Figure 6
+- `distance_dist_*.png` — Genuine vs impostor distributions
+- `entropy_growth.png` — Entropy over epochs matching paper Figure 3
+- `fuzzy_extractor_results_*.json` — ECC key regeneration test
+
+## 4) Crypto Demo with Regenerated Key
 
 ```powershell
-& "c:/Users/dzafi/OneDrive/Desktop/tmpIdea/.venv/Scripts/python.exe" "crypto_demo.py" \
-  --checkpoint "outputs/neurocrypt_checkpoint.pt" \
-  --dataset synthetic --num-users 40 --samples-per-user 12 \
-  --ecc auto
+& .venv\Scripts\python.exe crypto_demo.py `
+    --checkpoint outputs/neurocrypt_checkpoint.pt `
+    --dataset synthetic --ecc auto
 ```
 
 - `--ecc auto`: prefers BCH if available.
 - `--ecc bch`: strict BCH mode (fails if bchlib unavailable).
 - `--ecc hamming`: fallback educational mode.
 
-## 3) Auto-tune + long training (recommended)
-
-This mode runs multiple short tuning trials, picks the best config using an objective
-that combines EER/FAR/FRR and entropy quality, then runs a longer training with early stopping.
+## 5) Auto-Tune + Long Training
 
 ```powershell
-& "c:/Users/dzafi/OneDrive/Desktop/tmpIdea/.venv/Scripts/python.exe" "train.py" \
-  --dataset synthetic --grayscale \
-  --num-users 48 --samples-per-user 14 \
-  --backbone custom_cnn \
-  --auto-tune-trials 4 --auto-tune-epochs 6 \
-  --final-epochs 26 \
-  --early-stopping --early-patience 7 \
-  --output-dir outputs
+& .venv\Scripts\python.exe train.py `
+    --dataset synthetic --grayscale `
+    --num-users 48 --samples-per-user 14 `
+    --auto-tune-trials 4 --auto-tune-epochs 6 `
+    --final-epochs 26 `
+    --early-stopping --early-patience 7 `
+    --output-dir outputs
 ```
 
-Generated artifacts to track overfitting:
-- `outputs/neurocrypt_best_tuned_history.csv`
-- `outputs/neurocrypt_best_tuned_history.json`
-- `outputs/neurocrypt_best_tuned_curves.png`
-- `outputs/training_summary.json`
+## 6) Paper Sweep (Multi-Seed Benchmark)
 
-If you see validation EER/FAR flattening while train loss keeps dropping, stop or reduce capacity.
-Early stopping does this automatically using the selection objective.
+```powershell
+.\run_paper_sweep.ps1 -Seeds "13,23,33"
+.\run_final_best_benchmark.ps1 -Seeds "13,23,33"
+```
 
-## 4) How to interpret core metrics
+## 7) Model Reuse — No Retraining Needed!
 
-- `stability`: bit agreement for same-user pairs (higher is better)
-- `BER`: bit error rate for same-user pairs (lower is better)
-- `FAR`: impostor acceptance rate at chosen threshold (lower is better)
-- `FRR`: genuine rejection rate at chosen threshold (lower is better)
-- `GAR`: genuine acceptance rate = 1 - FRR (higher is better)
-- `EER`: equal-error-rate estimate from threshold sweep (lower is better)
-- `entropy`: average per-bit Shannon entropy (target near 1.0)
-- `minH`: average per-bit min-entropy (target near 1.0)
+See **[MODEL_REUSE_GUIDE.md](MODEL_REUSE_GUIDE.md)** for full details.
 
-## 5) Cryptographic caveats
+Short version: after training once, just copy `outputs/neurocrypt_checkpoint.pt` (~6 MB)
+to any machine. Load it in Python:
+
+```python
+ckpt = torch.load("outputs/neurocrypt_checkpoint.pt", map_location="cpu")
+config = ModelConfig(**ckpt["config"])
+model = NeuroCryptNet(config)
+model.load_state_dict(ckpt["model_state"])
+model.eval()
+# Use model — no retraining!
+```
+
+## 8) How to Interpret Core Metrics
+
+| Metric | Description | Target |
+|--------|------------|--------|
+| `stability` | Bit agreement for same-user pairs | ≥0.95 |
+| `BER` | Bit error rate for same-user pairs | ≤5% |
+| `FAR` | Impostor acceptance rate | ≤0.1% |
+| `FRR` | Genuine rejection rate | ≤2% |
+| `GAR` | Genuine acceptance rate (1 − FRR) | ≥98% |
+| `EER` | Equal error rate (FAR = FRR) | ≤2% |
+| `entropy` | Per-bit Shannon entropy | ≈1.0 |
+| `min-entropy` | Per-bit min-entropy | ≈1.0 |
+
+## 9) Cryptographic Caveats
 
 - This is a research-grade prototype, not production-ready cryptographic infrastructure.
 - BCH helper data and system parameters need formal leakage analysis before deployment.
 - For production, add secure enclaves/HSM integration, side-channel analysis, and audited key lifecycle controls.
 
-## 6) Recommended next improvements
+## 10) Paper vs Implementation Mapping
 
-1. Identity-disjoint train/val/test protocol with official biometric benchmarks.
-2. Stronger anti-spoof and adversarial training (PGD + liveness model).
-3. Threshold calibration per deployment target FAR/FRR policy.
-4. Formal helper-data privacy bound and information leakage report.
+| Paper Element | Code Location |
+|--------------|---------------|
+| Eq. 2: v = Wd·z + bd | `model.py` → `NeuroCryptNet.key_head` |
+| Eq. 3: K = sign(v − μ) | `model.py` → `hard_sign_quantize()` |
+| Eq. 4: K̂ = tanh(α·(v−μ)) | `model.py` → `tanh_quantize()` |
+| Eq. 5: L_entropy | `train.py` → `entropy_regularization()` |
+| Eq. 6: L_rep | `train.py` → `supervised_contrastive_loss()` + `batch_hard_triplet_loss()` |
+| Eq. 7: L_cls | `train.py` → `classification_loss()` |
+| Eq. 8: L_total | `train.py` → `train_once()` loss computation |
+| Section III-B-1: R_ortho | `model.py` → `NeuroCryptNet.orthogonality_loss()` |
+| Section III-B-3: α annealing | `model.py` → `NeuroCryptNet.compute_alpha()` |
+| Fuzzy Extractor | `keygen.py` → `FuzzyExtractorBCH` / `FuzzyExtractorHamming` |
+| AES-256 Integration | `crypto_demo.py` |

@@ -1,0 +1,27 @@
+# NeuroCrypt BKDF Server — Docker Compose
+#
+# Usage:
+#   docker compose up -d        # Start server
+#   docker compose down         # Stop server
+#   docker compose logs -f      # View logs
+#
+# API docs: http://localhost:8000/docs
+
+services:
+  neurocrypt-bkdf:
+    build: .
+    container_name: neurocrypt-bkdf
+    ports:
+      - "8000:8000"
+    volumes:
+      # Mount the outputs directory containing the trained checkpoint
+      - ./outputs:/app/outputs:ro
+    environment:
+      - PYTHONUNBUFFERED=1
+    command: ["--checkpoint", "outputs/neurocrypt_checkpoint.pt", "--port", "8000", "--force-cpu"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

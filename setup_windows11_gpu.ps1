@@ -51,7 +51,7 @@ if (-not (Test-Path $pythonExe)) {
 Write-Step "Upgrading pip tooling"
 & $pythonExe -m pip install --upgrade pip setuptools wheel
 
-Write-Step "Installing project dependencies"
+Write-Step "Installing PyTorch"
 if ($useGpuTorch) {
     # CUDA 12.1 wheels are broadly compatible with RTX 3050 laptop setups.
     & $pythonExe -m pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
@@ -60,12 +60,20 @@ else {
     & $pythonExe -m pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu
 }
 
-& $pythonExe -m pip install numpy matplotlib pillow cryptography bchlib
+Write-Step "Installing project dependencies"
+& $pythonExe -m pip install numpy matplotlib pillow cryptography bchlib scipy scikit-learn tqdm
 
 Write-Step "Verifying torch runtime"
 & $pythonExe -c "import torch; print('torch=', torch.__version__); print('cuda_available=', torch.cuda.is_available()); print('device_count=', torch.cuda.device_count())"
 
+Write-Step "Verifying all imports"
+& $pythonExe -c "from model import NeuroCryptNet, ModelConfig; from keygen import FuzzyExtractorConfig; from train import SyntheticFingerprintDataset; print('All imports OK')"
+
 Write-Step "Setup complete"
 Write-Host "Use this Python interpreter:" -ForegroundColor Green
 Write-Host $pythonExe -ForegroundColor Green
-Write-Host "Next: run .\run_experiments.ps1 for auto-tuning + long training." -ForegroundColor Green
+Write-Host ""
+Write-Host "Next steps:" -ForegroundColor Green
+Write-Host "  1. Quick test: .\train_quick_test.ps1" -ForegroundColor White
+Write-Host "  2. Full training: .\train_full_paper.ps1" -ForegroundColor White
+Write-Host "  3. Model reuse info: MODEL_REUSE_GUIDE.md" -ForegroundColor White

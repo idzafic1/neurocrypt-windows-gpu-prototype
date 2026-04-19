@@ -3,3 +3,6 @@ matplotlib
 pillow
 cryptography
 bchlib
+scipy
+scikit-learn
+tqdm

@@ -16,7 +16,7 @@ except Exception as exc:
 
 
 def load_model(ckpt_path: Path, device: torch.device) -> NeuroCryptNet:
-    ckpt = torch.load(ckpt_path, map_location=device)
+    ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
     config = ModelConfig(**ckpt["config"])
     model = NeuroCryptNet(config).to(device)
     model.load_state_dict(ckpt["model_state"])

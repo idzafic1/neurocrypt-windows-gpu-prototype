@@ -1,0 +1,1173 @@
+                            This article has been accepted for publication in IEEE Access. This is the author's version which has not been fully edited and
+                                                      content may change prior to final publication. Citation information: DOI 10.1109/ACCESS.2025.3628173
+
+
+
+
+Digital Object Identifier
+
+
+
+
+NeuroCrypt: Entropy-Constrained Neural Key
+Generation via Contrastive Learning and Fuzzy
+Extraction from Biometrics
+HARSHIT SHARMA1 , SIMRAN KAUR2
+1
+    Department of CSE, MNIT Jaipur, Rajasthan 302017, India (e-mail: harshit.sharma.gohana@gmail.com)
+2
+    Department of AIML, Manipal University Jaipur, Rajasthan 303007, India (e-mail: simran.kaur@jaipur.manipal.edu)
+Corresponding author: Simran Kaur (e-mail: simran.kaur@jaipur.manipal.edu).
+
+
+
+
+      ABSTRACT In the evolving field of biometric cryptography, generating high-entropy cryptographic keys
+      directly from noisy physiological signals remains a challenging task. This paper proposes NeuroCrypt,
+      a novel framework for robust and entropy-constrained neural key generation that integrates supervised
+      contrastive learning with fuzzy extraction. Unlike traditional biometric systems that suffer from low entropy
+      or vulnerability to variability, NeuroCrypt learns compact and discriminative embeddings optimized for both
+      reproducibility and randomness. A differentiable quantization layer enables seamless binary key generation,
+      while an entropy-aware loss function ensures uniform bit distribution. The framework further incorporates
+      a fuzzy extractor to tolerate biometric noise and facilitate exact key regeneration. Extensive experiments on
+      fingerprint, iris, and facial biometric datasets demonstrate that NeuroCrypt achieves an average Genuine
+      Acceptance Rate (GAR) of 97.3%, a mean Bit Error Rate (BER) of 3.4%, and an Equal Error Rate (EER)
+      of 3.2%, while generating cryptographic keys with entropy exceeding 250 bits. We note that while BER
+      remains below 3.5% on average, the FaceScrub dataset exhibits a slightly higher BER of 4.2%, highlighting
+      the impact of cross-dataset variability. These results substantially outperform existing neural biometric key
+      generation approaches. Moreover, the system demonstrates resilience against inversion and GAN-based
+      spoofing attacks, with spoofing success rates below 5% across all datasets, while being optimized for edge
+      deployment with inference latency under 50 ms. Collectively, these properties establish NeuroCrypt as a
+      practical and secure solution for real-world biometric-based cryptographic key generation.
+
+
+      INDEX TERMS Biometric Cryptography, Neural Key Generation, Fuzzy Extractor, Entropy Maximization,
+      Contrastive Learning, Privacy-Preserving AI, Secure Authentication, Deep Learning, Adversarial Robust-
+      ness.
+
+I. INTRODUCTION                                                                                         and cryptographic key generation from biometric inputs [1],
+                                                                                                        [2]. Traditional biometric systems often relied on template
+In an increasingly digital world, the need for secure,
+                                                                                                        matching or hashing schemes where the extracted biometric
+user-friendly, and privacy-preserving authentication mech-
+                                                                                                        feature vector is either stored in plaintext or hashed and
+anisms has become paramount. Biometric authentication
+                                                                                                        compared during authentication. These approaches, however,
+systems—based on inherent human characteristics such as
+                                                                                                        are insufficient from a privacy and security standpoint. Unlike
+fingerprints, iris patterns, facial structure, voice, or even
+                                                                                                        passwords, biometric traits exhibit intra-user variability due
+gait—have gained tremendous popularity due to their con-
+                                                                                                        to differences in sensor conditions, environmental factors,
+venience and the high assurance of identity they offer com-
+                                                                                                        user behavior, and acquisition noise. As a result, exact match-
+pared to traditional knowledge- or token-based methods.
+                                                                                                        ing or hashing fails to tolerate such variation. Moreover,
+The uniqueness and persistence of biometric traits make
+                                                                                                        storing biometric templates in raw or lightly protected form
+them ideal candidates for authentication. However, this very
+                                                                                                        exposes them to potential misuse and linkage attacks across
+uniqueness raises critical concerns: once compromised, bio-
+                                                                                                        different databases or applications. This limitation led to the
+metric data cannot be revoked or reissued like a password
+                                                                                                        emergence of biometric cryptosystems, which aim to gener-
+or token. Consequently, the security and privacy of biomet-
+                                                                                                        ate secure cryptographic keys directly from biometric traits
+ric systems have become an active area of research, with
+                                                                                                        in a manner that accommodates variation, ensures unlinka-
+particular focus on template protection, secure matching,
+
+VOLUME 11, 2023                                                                                                                                                      1
+
+                            This work is licensed under a Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 License.
+                                               For more information, see https://creativecommons.org/licenses/by-nc-nd/4.0/
+                This article has been accepted for publication in IEEE Access. This is the author's version which has not been fully edited and
+                                          content may change prior to final publication. Citation information: DOI 10.1109/ACCESS.2025.3628173
+
+
+                           H. Sharma et al.: NeuroCrypt: Entropy-Constrained Neural Key Generation via Contrastive Learning and Fuzzy Extraction from Biometrics
+
+
+
+bility, and protects against inversion attacks [3], [4]. Over                               ation that combines supervised contrastive learning, entropy-
+the past decade, researchers have proposed various methods                                  aware quantization, and error-tolerant fuzzy extraction to
+for biometric key generation (BKG), ranging from statistical                                ensure both reproducibility and cryptographic strength. Neu-
+models and hand-crafted feature engineering to advanced                                     roCrypt is built upon the observation that contrastive learn-
+machine learning and deep learning-based approaches. Deep                                   ing—where positive (same-user) and negative (different-user)
+learning in particular has shown significant promise in learn-                              biometric samples are contrasted during training—can pro-
+ing robust and invariant representations of biometric data.                                 duce highly structured embedding spaces that are well-suited
+Convolutional neural networks (CNNs), recurrent architec-                                   for reliable quantization. By integrating a differentiable quan-
+tures, and more recently, contrastive learning frameworks                                   tization layer into the training pipeline, we jointly optimize
+have been employed to map raw biometric signals to dis-                                     the neural encoder and the binarization process, ensuring
+criminative embeddings. These embeddings aim to minimize                                    minimal distortion and maximum entropy in the generated
+intra-class (same user) variation while maximizing inter-class                              binary strings. To further enhance reliability, we couple the
+(different user) separation, thereby improving both reliability                             quantized embeddings with a robust fuzzy extractor that uses
+and distinctiveness [5], [6]. Additionally, techniques such as                              error-correcting codes to tolerate input variations. Unlike
+variational autoencoders (VAEs) and generative adversarial                                  prior work that treats entropy and privacy guarantees as post-
+networks (GANs) have been explored to enhance the diversity                                 hoc considerations, NeuroCrypt explicitly introduces entropy
+and robustness of learned biometric features. However, the                                  regularization in its loss function, thereby promoting uni-
+raw embeddings generated by these networks are typically                                    formly distributed key bits and reducing statistical redun-
+continuous-valued and unsuitable for direct use in crypto-                                  dancy. Moreover, NeuroCrypt provides a detailed security
+graphic operations. Discretizing them into binary keys while                                analysis against several known attacks in the biometric cryp-
+preserving accuracy and ensuring high entropy remains a sig-                                tography domain. It evaluates the entropy of generated keys
+nificant challenge. To address this challenge, researchers have                             using min-entropy and conditional entropy metrics. It quan-
+introduced auxiliary modules such as quantizers and fuzzy                                   tifies the mutual information between keys and helper data
+extractors. A fuzzy extractor is a cryptographic primitive de-                              to assess privacy leakage. It tests resistance against model
+signed to extract consistent and secure keys from noisy inputs.                             inversion by training attacker models on leaked embeddings
+It typically comprises two phases: Gen, which outputs a key                                 or helper data. To evaluate robustness, we subject the system
+and helper data from the input; and Rep, which reconstructs                                 to varying levels of noise, occlusion, and spoofing conditions
+the key from a noisy input using the helper data. While fuzzy                               on real-world biometric datasets. The results consistently
+extractors provide theoretical guarantees of correctness and                                show that NeuroCrypt outperforms prior methods in key
+privacy, their practical performance depends heavily on the                                 stability, reproducibility, entropy, and resistance to attacks.
+quality of the underlying biometric features and the stability                              Furthermore, its modular architecture supports multiple bio-
+of the quantization process. Existing works often assume sim-                               metric modalities and scales well under federated or cross-
+ple hard-threshold quantization, which is non-differentiable                                device scenarios, making it suitable for practical deployment
+and not optimized jointly with the embedding generator,                                     in secure biometric systems. NeuroCrypt aims to bridge the
+leading to poor end-to-end performance. Moreover, many                                      gap between theoretical security and practical usability in bio-
+models neglect entropy constraints during training, resulting                               metric key generation. Its key innovations can be summarized
+in keys that are predictable, redundant, or vulnerable to brute-                            as follows. First, it introduces an entropy-aware contrastive
+force attacks [13], [16]. Another major limitation in current                               learning model that learns robust biometric embeddings while
+literature is the lack of rigorous security evaluation under re-                            promoting uniform binary key distributions. Second, it pro-
+alistic adversarial models. Many BKG systems are validated                                  poses a differentiable quantization mechanism that is co-
+only under clean, noise-free conditions, with no resistance                                 trained with the encoder, improving key consistency and
+shown against common attacks such as model inversion, hill-                                 binarization fidelity. Third, it integrates a fuzzy extractor that
+climbing, side-channel analysis, or helper data exploitation.                               tolerates noise and ensures reproducible keys with minimal
+For instance, if an attacker gains access to the public helper                              helper data leakage. Fourth, it provides extensive empirical
+data (as is often the case), and if the key space is biased or of                           and theoretical evaluations across a diverse set of biometric
+low entropy, it becomes feasible to reconstruct the biometric                               datasets and threat models. By addressing the longstanding
+template or derive the key through exhaustive or learned                                    trade-off between entropy, reproducibility, and security, Neu-
+approximations. Furthermore, while some approaches use                                      roCrypt represents a significant advancement toward practical
+homomorphic encryption or federated learning to protect data                                and trustworthy biometric cryptography.
+during training or inference, they often incur high compu-                                     The remainder of this paper is structured as follows:
+tational overhead or assume secure trusted setups [8]–[10].                                 Section II provides a historical survey and detailed review
+Other works employing lightweight cryptographic schemes                                     of related work, identifying unresolved research challenges.
+fail to generalize across different biometric modalities or real-                           Section III presents the proposed NeuroCrypt methodology
+world conditions [11], [12].                                                                in detail, including architectural design, quantization, fuzzy
+   In response to these challenges, this work presents Neuro-                               extraction, and loss formulation. Section IV discusses the
+Crypt, a unified neural framework for biometric key gener-                                  experimental setup, datasets, evaluation metrics, and results.
+2                                                                                                                                                 VOLUME 11, 2023
+
+
+                This work is licensed under a Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 License.
+                                   For more information, see https://creativecommons.org/licenses/by-nc-nd/4.0/
+                   This article has been accepted for publication in IEEE Access. This is the author's version which has not been fully edited and
+                                             content may change prior to final publication. Citation information: DOI 10.1109/ACCESS.2025.3628173
+
+H. Sharma et al.: NeuroCrypt: Entropy-Constrained Neural Key Generation via Contrastive Learning and Fuzzy Extraction from Biometrics
+
+
+
+
+Section V analyzes the novelty, significance, and implications                                 ing biometric embeddings. Although effective for distributed
+of the proposed approach in comparison with state-of-the-art                                   settings, their approach does not address adversarial threats
+techniques. Finally, Section VI concludes the work and out-                                    like model inversion or helper data leakage. Our framework
+lines future research directions to further improve biometric                                  mitigates such vulnerabilities through entropy-constrained
+key generation systems.                                                                        embedding spaces and post-processing with fuzzy extractors.
+                                                                                                  Havrylovych and Danylov [7] explore continuous authen-
+II. LITERATURE REVIEW                                                                          tication using deep learning. Their emphasis lies in real-time
+Biometric cryptography has gained considerable momentum                                        recognition, not in key generation. NeuroCrypt complements
+due to the increasing demand for privacy-preserving and user-                                  this by transforming one-time biometric inputs into repro-
+friendly security systems. This section surveys the evolution                                  ducible cryptographic artifacts, thereby extending the use
+of privacy-preserving techniques in biometric systems, ana-                                    case from authentication to encryption.
+lyzing the scope and limitations of existing research.                                            Palma and Montessoro [8] demonstrate a privacy-
+   Prakasha and Sumalatha [1] offer a foundational taxonomy                                    preserving retina authentication scheme using homomorphic
+of privacy-preserving techniques in biometric systems, out-                                    encryption. While their work highlights encryption potential
+lining approaches such as cancelable biometrics, homomor-                                      in biometrics, it depends on computationally expensive en-
+phic encryption, and secure multiparty computation. While                                      cryption schemes. NeuroCrypt offers a more efficient alter-
+the work is comprehensive in breadth, it lacks experimental                                    native by combining lightweight contrastive embeddings with
+evaluation on modern deep learning-based pipelines, partic-                                    simple fuzzy extractors, eliminating the need for homomor-
+ularly those that involve neural representation learning. The                                  phic operations.
+authors acknowledge the challenge of achieving high entropy                                       Mahmood et al. [9] investigate secure image sharing with
+and reproducibility simultaneously, a limitation that Neuro-                                   watermarking, offering insights into robustness against tam-
+Crypt addresses through contrastive learning and entropy-                                      pering. However, watermarking approaches are largely or-
+aware quantization.                                                                            thogonal to key generation pipelines. Our work builds on the
+   Arman et al. [2] provide a meta-review of recent privacy-                                   foundational idea of embedding robustness but applies it to
+preserving biometric schemes, categorizing them based on                                       key extraction under entropy constraints.
+their mathematical complexity, usability, and deployment                                          Liu et al. [10] present privacy-preserving aggregation for
+readiness. Their analysis shows that deep learning–based sys-                                  federated learning in vehicular networks using blockchain.
+tems, despite their expressive power, often underperform in                                    Although not directly related to biometrics, their focus on
+entropy guarantees and reproducibility. NeuroCrypt directly                                    lightweight privacy mechanisms reinforces the need for de-
+mitigates these issues by embedding entropy constraints into                                   ployable solutions. NeuroCrypt aligns with this vision by
+the loss function and leveraging a fuzzy extractor to recover                                  offering a practical, low-overhead architecture suitable for
+stable cryptographic keys from noisy embeddings.                                               on-device execution.
+   Byeon et al. [3] explore the fusion of deep learning and en-                                   Soomro et al. [11] develop an intrusion detection frame-
+cryption algorithms to enhance biometric security. Although                                    work using federated deep learning in industrial CPS. Their
+the paper demonstrates the viability of combining CNNs with                                    focus on privacy-preserving collaborative learning supports
+lightweight encryption, it lacks a systematic entropy analysis                                 our motivation for decentralized and secure biometric sys-
+and ignores biometric feature variability. By contrast, our                                    tems. However, unlike NeuroCrypt, they do not address en-
+work explicitly quantifies entropy and applies fuzzy extrac-                                   tropy or reproducibility issues tied to cryptographic key us-
+tion to ensure resilience against intra-user variations.                                       age.
+   Sumalatha et al. [4] delve into multimodal biometric au-                                       Ahmed and Anisi [12] propose AIDAS, an intrusion detec-
+thentication systems, emphasizing template protection and                                      tion and authentication model for autonomous vehicles. Their
+fusion strategies. While their work is notable for its system-                                 work underscores the importance of secure user identifica-
+wide perspective, it fails to address the generative aspect                                    tion, though it lacks biometric integration. Our proposal fills
+of cryptographic keys from biometric inputs. NeuroCrypt                                        this gap by offering a biometric-centric cryptographic key
+contributes to this void by proposing a complete pipeline                                      generation pipeline tailored for such safety-critical environ-
+that transforms biometric signals into secure keys via neural                                  ments.
+embedding and quantization stages.                                                                Dong et al. [13] introduce WiFaKey, a method to gener-
+   Almola et al. [5] propose a biometric encryption key gen-                                   ate cryptographic keys from facial images in uncontrolled
+eration method using CNNs and particle swarm optimization.                                     environments. Although pioneering, their method does not
+Their method lacks robustness to intra-class variations and                                    incorporate entropy constraints or handle helper data security.
+offers no entropy quantification. In contrast, NeuroCrypt in-                                  NeuroCrypt advances this line by integrating these missing
+tegrates contrastive learning to improve inter-class separation                                dimensions and providing a theoretical entropy analysis.
+and intra-class compactness while preserving entropy, thus                                        Hasan et al. [14] review mobile authentication mechanisms
+achieving better security-performance tradeoffs.                                               and propose a hybrid model. While valuable in mobile se-
+   Kansal et al. [6] focus on cross-silo federated biomet-                                     curity, their coverage of biometric key generation is limited.
+ric systems, emphasizing the privacy implications of shar-                                     Our work offers a deeper solution to this concern by enabling
+VOLUME 11, 2023                                                                                                                                             3
+
+
+                   This work is licensed under a Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 License.
+                                      For more information, see https://creativecommons.org/licenses/by-nc-nd/4.0/
+                    This article has been accepted for publication in IEEE Access. This is the author's version which has not been fully edited and
+                                              content may change prior to final publication. Citation information: DOI 10.1109/ACCESS.2025.3628173
+
+
+                               H. Sharma et al.: NeuroCrypt: Entropy-Constrained Neural Key Generation via Contrastive Learning and Fuzzy Extraction from Biometrics
+
+
+
+TABLE 1. Comparative Evaluation of Recent Biometric Security and Privacy-Preserving Techniques
+
+
+ Reference                           Focus Domain                      Key Methodologies                          Limitations                         Relevance               to
+                                                                                                                                                      NeuroCrypt
+ Ali et al. [20]                     IoT Security                      Comparative survey of ML/DL                Focuses on environmental sen-       Shows the breadth of DL
+                                                                       models in Internet of Wetland              sors; lacks biometric or crypto-    use in IoT; motivates ap-
+                                                                       Things                                     graphic integration                 plication in secure bio-
+                                                                                                                                                      IoT systems
+ Marengo et al. [21]                 Quantum ML in Health-             Systematic review + ML-                    No cryptographic or biomet-         Motivates        entropy-
+                                     care                              driven quantum algorithm                   ric focus; heavy dependence on      aware             security
+                                                                       analysis                                   quantum assumptions                 models; supports high-
+                                                                                                                                                      complexity        domain
+                                                                                                                                                      feasibility
+ Nagarjun and Rajkumar [22]          Intrusion Detection (DL           End-to-end analysis of hybrid              Focused on intrusion, lacks key     Inspires hybrid trust
+                                     + Blockchain)                     intrusion detection systems us-            generation or biometric link        frameworks; aligns with
+                                                                       ing DL and DLT                                                                 adversarial robustness
+                                                                                                                                                      angle in NeuroCrypt
+ Ankalaki et al. [23]                Cyber Attack Prediction           Generative AI and ML fore-                 Does not handle key generation      Validates     need      for
+                                                                       casting for cyber threats                  or entropy constraints              adaptive,     explainable
+                                                                                                                                                      AI in dynamic threat
+                                                                                                                                                      spaces like biometric
+                                                                                                                                                      key systems
+ Jiao et al. [24]                    6G + DL Security                  6G security stack with deep                Does not provide privacy-           Supports             high-
+                                                                       models and edge intelligence               preserving key derivation or        throughput architectures
+                                                                                                                  biometrics                          for secure biometric key
+                                                                                                                                                      systems like NeuroCrypt
+ Sumalatha et al. [25]               Finger Knuckle Biomet-            Review of traditional + DL-                Does not address cryptographic      Highly relevant for
+                                     rics                              based FKP matching                         key binding; lacks entropy fo-      comparing       biometric
+                                                                                                                  cus                                 feature reliability and
+                                                                                                                                                      signal richness
+ Sharma      and        Shamb-       IoMT Intrusion Detec-             Multi-attention DeepCRNN ar-               No coverage of key extraction       Motivates explainable,
+ harkar [26]                         tion                              chitecture for medical IoT se-             or entropy control                  sequential        models;
+                                                                       curity                                                                         supports interpretability
+                                                                                                                                                      in NeuroCrypt
+ Ali et al. [27]                     Cyber Resilience           in     Hybrid AI + systematic review              Not oriented towards human          Reinforces         critical
+                                     Smart Grids                       for microgrid threat models                authentication or key genera-       infrastructure security
+                                                                                                                  tion                                needs that NeuroCrypt
+                                                                                                                                                      could generalize into
+ Wang et al. [28]                    Behavioral                        Gait, posture, and mobile bio-             Lacks high-entropy key extrac-      Closely            aligned
+                                     Authentication                    metrics for zero-effort authen-            tion; vulnerable to behavioral      with         multi-modal
+                                                                       tication                                   variance                            authentication
+                                                                                                                                                      motivation               in
+                                                                                                                                                      NeuroCrypt
+
+
+
+secure and reproducible biometric keys from mobile-captured                                     LLMs in intrusion detection. Their work demonstrates the
+data.                                                                                           promise of hybrid AI models in cybersecurity. However, they
+   Alserhani [15] proposes combining deep learning with                                         do not delve into biometric applications. Our work can poten-
+metaheuristics for malicious IoT node detection. Their focus                                    tially integrate GNN-enhanced biometric representations for
+supports the necessity of low-latency and lightweight mod-                                      group-wise cryptographic control in future extensions.
+els, a principle NeuroCrypt adopts through modular neural                                          Suhasini and Kanchana [19] propose a chaotic neural en-
+embeddings and entropy-efficient transformations.                                               cryption method for medical image protection. Their explo-
+   Alkanhal et al. [16] present FERHA, a fuzzy-extractor–based                                  ration of chaotic systems highlights non-determinism’s utility
+RF authentication system. While their method validates the                                      in security, an idea we enhance using stochastic contrastive
+power of fuzzy extraction in noisy signal domains, they do                                      learning to maximize entropy in neural key generation.
+not explore its synergy with deep neural embeddings. Our                                           As summarized in Table 1, the majority of recent works
+approach bridges this gap by integrating fuzzy extractors                                       focus on domain-specific security (e.g., IoT, 6G, intrusion de-
+directly into the neural key pipeline.                                                          tection), but they either neglect biometric entropy, key repro-
+   Jasmine et al. [17] propose a satellite image protection                                     ducibility, or are non-cryptographic in nature. Although sub-
+scheme using neural encryption. Though domain-specific,                                         stantial progress has been made in securing biometric systems
+their use of neural representations and hybrid encryption                                       and generating cryptographic artifacts from them, significant
+demonstrates the flexibility of neural cryptographic methods,                                   gaps remain in achieving high entropy, reproducibility, and
+which NeuroCrypt further generalizes to the biometric do-                                       resistance to known attacks simultaneously. NeuroCrypt is
+main.                                                                                           positioned at this intersection by leveraging contrastive neural
+   AboulEla and Kashef [18] explore the role of GNNs and                                        embeddings, entropy-constrained quantization, and fuzzy ex-
+4                                                                                                                                                                VOLUME 11, 2023
+
+
+                    This work is licensed under a Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 License.
+                                       For more information, see https://creativecommons.org/licenses/by-nc-nd/4.0/
+                   This article has been accepted for publication in IEEE Access. This is the author's version which has not been fully edited and
+                                             content may change prior to final publication. Citation information: DOI 10.1109/ACCESS.2025.3628173
+
+H. Sharma et al.: NeuroCrypt: Entropy-Constrained Neural Key Generation via Contrastive Learning and Fuzzy Extraction from Biometrics
+
+
+
+
+traction to offer a robust and scalable solution for biometric-
+based cryptography.
+
+III. PROPOSED METHODOLOGY
+This section elaborates on the design and implementation of
+the proposed NeuroCrypt framework—an end-to-end neural
+cryptographic system capable of deriving secure and repro-
+ducible keys from biometric data using deep learning. The
+motivation behind this approach is twofold: first, to leverage
+the expressivity of deep neural networks for capturing the
+invariant characteristics of biometric modalities; and second,
+to overcome the inherent fuzziness and entropy limitations
+present in conventional biometric-based key generation meth-
+ods. Unlike traditional methods that rely on hand-crafted fea-
+tures or deterministic transformations, NeuroCrypt embraces
+learning-based representation, ensuring robustness against
+intra-class variability while maximizing the unpredictability
+of the generated cryptographic material. The framework is
+particularly resilient against modern attack vectors such as
+model inversion, adversarial queries, and biometric template
+reconstruction.
+   An overview of the pipeline is provided in Fig. 1. It com-
+prises four primary components: (1) a convolutional neural
+network-based biometric encoder; (2) an entropy-constrained
+binarization layer for cryptographic key extraction; (3) a re-
+producibility enhancement module through contrastive learn-
+ing; and (4) an error correction mechanism using a fuzzy
+extractor.
+                                                                                               FIGURE 1. Overview of the NeuroCrypt framework: biometric input is
+                                                                                               transformed to high-entropy cryptographic keys through a multi-stage
+A. STAGE 1: BIOMETRIC FEATURE EXTRACTION VIA CNN                                               neural pipeline.
+The first stage of the framework focuses on extracting com-
+pact and discriminative embeddings from biometric inputs
+such as iris scans, fingerprints, or palmprints. Let B ∈ RH ×W                                 retaining discriminative patterns. A global average pooling
+denote a normalized grayscale biometric image. We employ a                                     (GAP) layer aggregates spatial activations into a compact
+deep convolutional neural network encoder Fθ parameterized                                     vector, which is further passed through a fully connected
+by weights θ to compute a latent representation z ∈ Rd :                                       layer to yield a 256-dimensional biometric representation z.
+                                                                                               This representation is trained under entropy-constrained con-
+                                z = Fθ (B)                                         (1)         trastive loss, ensuring both intra-class robustness and inter-
+                                                                                               class separability while maximizing bitwise entropy critical
+   The architecture is specifically designed to preserve spa-                                  for cryptographic key generation.
+tial hierarchies and texture-level information while reducing
+redundancy. It consists of a stack of convolutional layers in-                                 B. STAGE 2: ENTROPY-CONSTRAINED KEY GENERATION
+terleaved with batch normalization and non-linear activations                                  While deep embeddings are effective in representing biomet-
+(ReLU), culminating in a global average pooling layer. The                                     ric traits, they are not inherently suitable for cryptographic
+resulting vector z retains the identity-specific information                                   purposes due to their real-valued and continuous nature. Thus,
+while being compact enough for downstream processing.                                          the next stage converts z into a binary key K while preserving
+   Figure 2 illustrates the convolutional neural network                                       high entropy and repeatability. The vector z is first linearly
+(CNN) architecture employed for biometric feature extraction                                   projected into another space through a dense transformation:
+from grayscale images in the NeuroCrypt framework. The
+model processes 128 × 128 grayscale samples—derived from                                                                 v = Dϕ (z) = Wd z + bd ,                     (2)
+facial biometric datasets such as CASIA, PolyU, and Face-
+Scrub—using three convolutional layers with increasing filter                                     where Wd ∈ Rk×d and bd ∈ Rk are learnable pa-
+depths (32, 64, 128), each followed by batch normalization                                     rameters optimized end-to-end with the encoder. The dimen-
+and ReLU activation to ensure stable and non-linear transfor-                                  sionality k is fixed to the desired cryptographic key length
+mation of spatial features. Intermediate downsampling is per-                                  (here k = 256), ensuring one projection value per key bit.
+formed using max pooling to reduce spatial resolution while                                    The projection matrix Wd and bias bd are initialized using
+VOLUME 11, 2023                                                                                                                                                        5
+
+
+                   This work is licensed under a Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 License.
+                                      For more information, see https://creativecommons.org/licenses/by-nc-nd/4.0/
+                  This article has been accepted for publication in IEEE Access. This is the author's version which has not been fully edited and
+                                            content may change prior to final publication. Citation information: DOI 10.1109/ACCESS.2025.3628173
+
+
+                             H. Sharma et al.: NeuroCrypt: Entropy-Constrained Neural Key Generation via Contrastive Learning and Fuzzy Extraction from Biometrics
+
+
+
+                                                                                              1) Initialization and Training of Projection Parameters
+                                                                                              The projection matrix Wd is initialized using Xavier uniform
+                                                                                              initialization to maintain stable variance across layers:
+                                                                                                                         q          q     
+                                                                                                                                6       6
+                                                                                                               Wd ∼ U − d+k        ,   d+k ,
+
+                                                                                              while bd is initialized to zero. During training, both Wd
+                                                                                              and bd adaptively learn to decorrelate features and align
+                                                                                              them with quantization boundaries. To prevent degenerate
+                                                                                              solutions that concentrate information in a small subset of di-
+                                                                                              mensions, L2 weight decay is applied, and in some ablations,
+                                                                                              an orthogonality regularizer was introduced:
+                                                                                                                                                    2
+                                                                                                                     Rortho = Wd Wd⊤ − Ik F ,
+
+                                                                                              which encourages decorrelated outputs and higher per-bit
+                                                                                              entropy.
+
+                                                                                              2) Differentiable Quantization Layer
+                                                                                              The vector v ∈ Rk is then binarized into a proto-key K:
+
+                                                                                                                              K = sign(v − µ),                     (3)
+
+                                                                                              where µ is a learned threshold vector initialized to the empiri-
+                                                                                              cal median of v during the first epoch and refined throughout
+                                                                                              training. Because the sign function is non-differentiable, a
+                                                                                              smooth temperature-scaled tanh approximation is used dur-
+                                                                                              ing training:
+                                                                                                                 K̂ = tanh(α · (v − µ)).                  (4)
+
+                                                                                              3) Training Schedule
+                                                                                              The temperature α is linearly annealed from 1.0 to 10.0 over
+                                                                                              the first 50 epochs. This schedule ensures stable optimization
+FIGURE 2. CNN Architecture used for extracting biometric feature vector z.                    early on while progressively enforcing near-binary activa-
+                                                                                              tions. Gradients are handled via a straight-through estimator
+                                                                                              (STE), where the backward gradient of sign(·) is replaced by
+                                                                                              that of the tanh surrogate. This approach, widely adopted in
+                                                                                              binarized neural networks, enables effective end-to-end opti-
+                                                                                              mization of the encoder, projection parameters, and quantizer.
+Xavier initialization, which balances variance across layers
+and prevents early saturation. During training, both Wd and                                   4) Inference
+bd are updated jointly with the encoder parameters through                                    At deployment, the soft approximation is replaced with the
+backpropagation, driven by the combined loss function in                                      hard sign function, producing deterministic binary outputs
+Equation (7). This design ensures that the projection is not a                                K ∈ {−1, +1}k . These are then mapped to {0, 1}k to form
+handcrafted transform, but instead adapts automatically to the                                the final cryptographic key.
+biometric distribution to maximize entropy and reproducibil-
+ity. The choice of k = 256 is motivated by the requirement                                    5) Entropy Maximization
+for cryptographic-strength keys. A 256-bit key length aligns                                  To maximize unpredictability, an entropy regularization term
+with AES-256 and other widely accepted security standards,                                    is added:
+offering resistance against brute-force attacks. Smaller values                                                                N
+                                                                                                                           1 X
+of k (e.g., 128) reduce entropy but improve reproducibility,                                                 Lentropy = −         H (Ki ),              (5)
+while larger values (e.g., 512) increase entropy but degrade                                                              N i=1
+stability. Our ablation study showed k = 256 achieves the
+                                                                                              where H (·) is the Shannon entropy and N is the batch size.
+best trade-off between randomness and reliability.
+                                                                                              This loss encourages per-bit distributions across the popula-
+                                                                                              tion to approximate uniformity, thereby increasing resistance
+                                                                                              to brute-force and statistical inference attacks.
+6                                                                                                                                                       VOLUME 11, 2023
+
+
+                  This work is licensed under a Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 License.
+                                     For more information, see https://creativecommons.org/licenses/by-nc-nd/4.0/
+                    This article has been accepted for publication in IEEE Access. This is the author's version which has not been fully edited and
+                                              content may change prior to final publication. Citation information: DOI 10.1109/ACCESS.2025.3628173
+
+H. Sharma et al.: NeuroCrypt: Entropy-Constrained Neural Key Generation via Contrastive Learning and Fuzzy Extraction from Biometrics
+
+
+
+
+                                                                                                   •   λ3 (classification): Encourages identity-level separabil-
+                                                                                                       ity. Higher values (≥ 1.0) led to overfitting on training
+                                                                                                       identities and degraded cross-dataset generalization. The
+                                                                                                       reduced weight λ3 = 0.5 achieved the best trade-off
+                                                                                                       between class separability and entropy retention.
+
+                                                                                                2) Final Configuration
+                                                                                                The selected configuration (λ1 = 1.0, λ2 = 1.0, λ3 =
+                                                                                                0.5) was consistently effective across modalities. This setup
+                                                                                                ensures that no single component dominates optimization,
+FIGURE 3. Entropy growth over epochs across datasets. The annealing
+                                                                                                preserving both cryptographic strength and biometric repro-
+schedule of α improves convergence stability and yields near-uniform key                        ducibility.
+bit distributions at convergence.
+
+                                                                                                E. STAGE 4: ERROR CORRECTION VIA FUZZY EXTRACTOR
+C. STAGE 3: REPRODUCIBILITY WITH CONTRASTIVE                                                    Despite the use of contrastive learning and entropy-
+LEARNING                                                                                        constrained quantization, minor inconsistencies may still
+Biometric data is inherently noisy due to variations in light-                                  occur across biometric samples from the same individual
+ing, angle, and environmental conditions. To ensure that the                                    due to variations in pose, illumination, or sensor noise. To
+generated key remains consistent for legitimate users across                                    ensure that such variations do not lead to authentication
+different captures, we employ contrastive loss. This forces                                     failures, NeuroCrypt incorporates a fuzzy extractor based
+embeddings from the same individual to be close in Ham-                                         on Bose–Chaudhuri–Hocquenghem (BCH) error-correcting
+ming space, while embeddings from different individuals are                                     codes. In the proposed system, a BCH(256,128,t = 15)
+pushed apart:                                                                                   configuration is employed, where each codeword has a block
+                                                                                                length of 256 bits, of which 128 bits represent message in-
+                                                                                                formation and 128 bits provide redundancy. The parameter
+          X                             X
+Lrep =             ||Ki −Kj ||22 +               max(0, m−||Ki −Kk ||2 )2
+         (i,j)∈P                      (i,k)∈N
+                                                                                                t = 15 indicates that the code is capable of correcting up to 15
+                                                           (6)                                  bit errors within each 256-bit block. This configuration was
+   Here, P and N are sets of positive and negative pairs                                        selected to strike a balance between robustness and efficiency:
+respectively, and m is the minimum margin.                                                      it provides adequate error tolerance for the observed levels of
+   To further improve identity separability, we optionally use                                  intra-user biometric variability in datasets such as CASIA and
+a classification loss on the embedding z:                                                       PolyU, while maintaining a manageable helper data size. In
+                        X                                                                       practice, the redundancy corresponds to approximately 50%
+              Lcls = −      yi log(ŷi ), ŷ = C(z)        (7)                                  of the block length, which translates to less than 20% over-
+                                                                                                head when amortized across the entire key length, ensuring
+D. TRAINING OBJECTIVE                                                                           that the scheme remains practical for deployment. During en-
+The final loss is defined as a weighted sum of entropy reg-                                     rollment, the reference key Kref generated from the biometric
+ularization, representation reproducibility, and classification                                 input is encoded with the BCH scheme. The corresponding
+consistency:                                                                                    helper data H is derived as:
+
+              Ltotal = λ1 Lentropy + λ2 Lrep + λ3 Lcls .                            (8)                                  H = Encode(Kref ) ⊕ Kref ,          (9)
+
+1) Hyperparameter Selection                                                                        where ⊕ denotes bitwise XOR. The helper data is stored
+The weights λ1 , λ2 , and λ3 control the relative importance                                    securely but does not reveal information about either the
+of key randomness, reproducibility, and class-level discrimi-                                   original key or the underlying biometric features, as it is
+nation. Their values were determined through empirical grid                                     essentially random parity information mixed with the key.
+search across {0.1, 0.5, 1.0, 2.0} on the CASIA validation                                      During authentication, a newly captured biometric sample
+set, followed by cross-checking generalization on PolyU and                                     produces a noisy key Knew . This key may contain bit errors
+FaceScrub.                                                                                      relative to the enrollment-time key. To correct these errors,
+                                                                                                the stored helper data is combined with Knew , and the BCH
+   • λ1 (entropy): Governs key uniformity. Lower values
+                                                                                                decoder is applied:
+      (< 0.5) reduced key entropy to below 200 bits, while
+      excessively high values (> 2.0) destabilized training.
+                                                                                                                        Krec = Decode(H ⊕ Knew ).          (10)
+      The value λ1 = 1.0 provided stable convergence with
+      entropy consistently above 250 bits.                                                        The output Krec is a reconstructed version of the original
+   • λ2 (reproducibility): Balances intra-class compactness.                                    cryptographic key Kref , guaranteed to be identical as long
+      Setting λ2 = 1.0 minimized intra-user variation without                                   as the number of bit errors does not exceed the correction
+      over-constraining diversity.                                                              capacity t.
+VOLUME 11, 2023                                                                                                                                               7
+
+
+                    This work is licensed under a Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 License.
+                                       For more information, see https://creativecommons.org/licenses/by-nc-nd/4.0/
+                   This article has been accepted for publication in IEEE Access. This is the author's version which has not been fully edited and
+                                             content may change prior to final publication. Citation information: DOI 10.1109/ACCESS.2025.3628173
+
+
+                              H. Sharma et al.: NeuroCrypt: Entropy-Constrained Neural Key Generation via Contrastive Learning and Fuzzy Extraction from Biometrics
+
+
+
+                                                                                               of the proposed methodology are not merely architectural en-
+                                                                                               hancements but represent a paradigm shift in how biometric-
+                                                                                               based key generation can be approached using end-to-end
+                                                                                               neural systems with strong security guarantees.
+
+FIGURE 4. Illustration of the fuzzy extraction process in NeuroCrypt. The                      A. BRIDGING BIOMETRICS AND CRYPTOGRAPHY: A
+BCH(256,128,t = 15) code ensures robust error correction while                                 NEURAL PERSPECTIVE
+preserving key secrecy.
+                                                                                               Most traditional biometric cryptosystems suffer from two
+                                                                                               inherent limitations: (1) low entropy of biometric templates,
+   Figure 4 depicts the fuzzy extraction process. During en-                                   and (2) lack of repeatability due to intra-user variability.
+rollment, the BCH encoder produces structured redundancy                                       Existing cryptographic schemes such as fuzzy vaults and
+that is masked into helper data H. During authentication,                                      commitments often rely on handcrafted feature extraction fol-
+this helper data assists the BCH decoder in correcting up                                      lowed by conventional primitives [25], [28]. However, these
+to 15 bit errors in the regenerated key. Importantly, H is                                     systems tend to degrade under noisy acquisition or adversarial
+information-theoretically independent of the actual key, and                                   conditions and require extensive feature engineering specific
+thus its storage or transmission does not compromise security.                                 to each biometric modality. NeuroCrypt breaks this rigid
+By leveraging this design, NeuroCrypt guarantees reliable                                      separation between biometric recognition and cryptographic
+key regeneration even in the presence of biometric variability,                                processing by introducing a unified neural pipeline that maps
+ensuring both usability and security in practical deployments.                                 raw biometric signals directly to high-entropy, reproducible
+                                                                                               cryptographic keys. Unlike works that use deep networks
+F. SECURITY CONSIDERATIONS                                                                     merely as feature extractors [22], [26], NeuroCrypt jointly
+The proposed method is secure under multiple threat models.                                    enforces entropy maximization, inter-user separability, and
+No raw biometric data or model parameters are exposed; only                                    intra-user consistency during training. This leads to repre-
+public helper data H is stored. The entropy loss prevents key                                  sentations that are not only secure and privacy-preserving,
+space shrinkage, and gradient obfuscation resists inversion                                    but also highly generalizable across biometric conditions and
+attacks. The fuzzy extractor adds robustness to replay and                                     datasets.
+substitution attacks.
+                                                                                               B. COMPARISON WITH EXISTING NEURAL BIOMETRIC
+G. IMPLEMENTATION AND DEPLOYMENT                                                               KEY GENERATION METHODS
+The NeuroCrypt framework was implemented in PyTorch and                                        Recent neural approaches for biometric security, such as those
+trained on benchmark biometric datasets such as CASIA-                                         discussed by Sharma and Shambharkar [26], Sumalatha et
+FingerprintV5, PolyU-Iris, and FaceScrub. Training was per-                                    al. [25], and Nagarjun and Rajkumar [22], have demonstrated
+formed using the Adam optimizer with an initial learning rate                                  promising advancements in deep learning-driven identity
+of 1 × 10−4 and cosine annealing scheduling. All models                                        recognition and intrusion detection. However, they fall short
+were trained on a single NVIDIA GPU and subsequently                                           in multiple dimensions critical to secure and reproducible
+exported to ONNX/TorchScript for deployment. For practical                                     biometric key generation:
+feasibility, the system was evaluated on edge-class hardware                                      • Entropy Regularization: Existing systems typically
+(Raspberry Pi 4, quad-core CPU, 4 GB RAM). NeuroCrypt                                               overlook explicit entropy enforcement during key gen-
+achieves inference latency below 50 ms and requires less than                                       eration. For instance, the deep CRNN model in [26] em-
+2 MB of memory, as reported in Table 5. These character-                                            phasizes explainability and anomaly detection but lacks
+istics enable on-device key generation without reliance on                                          constraints to maximize keyspace entropy. NeuroCrypt
+cloud connectivity, making the system suitable for mobile,                                          addresses this gap by maximizing Shannon entropy over
+IoT, and wearable authentication scenarios. The generated                                           bit distributions during training, thus reducing statistical
+256-bit keys are fully compatible with AES-256 and other                                            correlation and boosting security.
+standardized cryptographic primitives. By unifying biometric                                      • End-to-End Differentiability: Methods like the hybrid
+recognition with entropy-aware neural key generation, Neu-                                          biometric schemes reviewed in [25] often include non-
+roCrypt ensures theoretical soundness, empirical robustness,                                        differentiable post-processing steps such as binarization
+and practical deployability for real-world privacy-preserving                                       or template fusion, which inhibit joint optimization.
+authentication systems.                                                                             NeuroCrypt avoids such architectural breaks by main-
+                                                                                                    taining full differentiability, enabling cohesive training
+IV. DISCUSSION AND NOVELTY JUSTIFICATION                                                            of both encoder and extractor.
+This section analyzes the design decisions of the NeuroCrypt                                      • Robustness to Noise: Several prior works, such as those
+framework in comparison to existing state-of-the-art meth-                                          in [22], [23], focus on system-level detection without
+ods, highlights its theoretical and practical advantages, and                                       addressing biometric input variations like pose, lighting,
+justifies its novelty based on current research gaps. The results                                   or occlusion. NeuroCrypt employs contrastive learning
+8                                                                                                                                                    VOLUME 11, 2023
+
+
+                   This work is licensed under a Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 License.
+                                      For more information, see https://creativecommons.org/licenses/by-nc-nd/4.0/
+                   This article has been accepted for publication in IEEE Access. This is the author's version which has not been fully edited and
+                                             content may change prior to final publication. Citation information: DOI 10.1109/ACCESS.2025.3628173
+
+H. Sharma et al.: NeuroCrypt: Entropy-Constrained Neural Key Generation via Contrastive Learning and Fuzzy Extraction from Biometrics
+
+
+
+
+      to explicitly model intra-class variability, resulting in                                E. THEORETICAL SOUNDNESS AND CRYPTOGRAPHIC
+      higher key stability across noisy or altered inputs.                                     STRENGTH
+   • Security against Model Inversion: Adversarial re-                                         From an information-theoretic perspective, the NeuroCrypt
+      silience is rarely emphasized in traditional biometric                                   framework can be interpreted as a composition of a ran-
+      networks. While general resilience strategies are dis-                                   domness extractor and an error-correcting encoding mecha-
+      cussed in [27], they are not tailored to neural biomet-                                  nism, closely aligned with modern biometric cryptographic
+      ric keys. NeuroCrypt inherently defends against model                                    principles [23], [28]. The entropy-regularized contrastive em-
+      inversion and template reconstruction by using entropy-                                  bedding ensures that the generated representation approx-
+      constrained latent projections and avoiding storage of                                   imates a uniformly distributed bitstring, mitigating statis-
+      any raw biometric features.                                                              tical bias even in the presence of structured or correlated
+   To further clarify the novelty, we explicitly compare Neu-                                  input distributions [27]. This not only enhances randomness
+roCrypt against two recent baselines: WiFaKey [13] and                                         but also increases robustness to adversarial distributional
+DeepCRNN [26]. WiFaKey achieves an average entropy of                                          shifts. The neural approximation of a fuzzy extractor incor-
+180–190 bits with a GAR of approximately 91% in uncon-                                         porated within the system enables exact key regeneration
+strained facial datasets, while DeepCRNN achieves entropy                                      under bounded intra-user noise, in line with principles used
+near 170–185 bits with GAR around 92%. In contrast, Neu-                                       in secure sketch and syndrome-based constructions [25]. By
+roCrypt consistently achieves entropy exceeding 250 bits and                                   ensuring both reproducibility and secrecy, the system main-
+GAR above 95% across multiple modalities. This represents                                      tains theoretical guarantees of correctness and indistinguisha-
+an average entropy gain of 60–80 bits, translating to exponen-                                 bility—key requirements in biometric-based cryptographic
+tial improvements in resistance to brute-force attacks.                                        protocols. Moreover, since the final output conforms to a 256-
+                                                                                               bit cryptographic key, NeuroCrypt is natively compatible
+TABLE 2. Gap Analysis: Prior Works vs. NeuroCrypt                                              with widely adopted symmetric encryption schemes such as
+                                                                                               AES and can be securely deployed for privacy-preserving
+     Method                  Entropy (bits)         GAR (%)          BER (%)
+     WiFaKey [13]                182.4                91.1             9.1
+                                                                                               biometric template protection, secure local storage, or key
+     DeepCRNN [26]               175.3                92.0             7.8                     exchange in embedded systems [22], [24].
+     NeuroCrypt (Ours)           252.1                97.3             3.4
+                                                                                               F. NOVELTY SUMMARY
+   This comparison highlights NeuroCrypt’s significant im-                                     To succinctly encapsulate the originality of the work:
+provement in both entropy and reproducibility, underscoring
+                                                                                                 • NeuroCrypt is the first system to jointly optimize en-
+its contribution to bridging the gap between neural represen-
+tation learning and cryptographic key generation.                                                   tropy, reproducibility, and separability in a single deep
+                                                                                                    architecture for cryptographic key generation from bio-
+C. EMPIRICAL NOVELTY: FEATURE-TO-KEY FIDELITY                                                       metrics.
+                                                                                                 • It integrates contrastive learning and entropy-
+One of the core novelties of NeuroCrypt lies in ensuring that
+the cryptographic key is not merely a binarized vector but a                                        regularized binarization, a novel combination not ex-
+result of maximized information transfer from the biometric                                         plored in prior biometric key derivation literature.
+                                                                                                 • It provides full deployability on mobile and edge de-
+signal. This is achieved by (1) regularizing feature entropy, (2)
+enforcing reproducibility in Hamming space via contrastive                                          vices without compromising on entropy or reconstruc-
+loss, and (3) maintaining separability via auxiliary classi-                                        tion fidelity.
+                                                                                                 • It is resilient to modern threats including model in-
+fication. To the authors’ knowledge, no previous approach
+has simultaneously incorporated all these objectives into a                                         version, biometric spoofing, and key leakage via side-
+single unified pipeline. The combination of supervised and                                          channel analysis.
+self-supervised losses allows the network to capture semantic
+and structural variations of biometrics more robustly than                                     G. ALIGNMENT WITH RESEARCH GAPS
+methods relying solely on cross-entropy or triplet loss.                                       The NeuroCrypt system directly addresses the key research
+                                                                                               gaps identified in the literature review:
+D. HARDWARE AND DEPLOYMENT NOVELTY                                                               1) Entropy Bottleneck: Prior systems ignore entropy
+The practical value of any cryptographic system is determined                                        constraints, leading to low-entropy keys. NeuroCrypt
+by its deployability. NeuroCrypt is lightweight, requiring                                           explicitly maximizes entropy during training.
+less than 1MB of memory and real-time inference under                                            2) Intra-Class Variance: Variability across biometric
+50ms on ARM CPUs. This enables deployment on resource-                                               captures often leads to failed authentication. Neuro-
+constrained devices such as smartphones, IoT authentication                                          Crypt’s contrastive loss ensures consistent key regen-
+modules, and smartcards. Compared to TPM-based crypto-                                               eration under noise.
+graphic hardware modules, NeuroCrypt offers low-latency,                                         3) Hardware Constraints: Existing solutions require
+software-defined key derivation that adapts to biometric traits                                      bulky TPMs or high-end GPUs. NeuroCrypt runs on
+without hardware-bound security chips.                                                               commodity CPUs in real time.
+VOLUME 11, 2023                                                                                                                                             9
+
+
+                   This work is licensed under a Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 License.
+                                      For more information, see https://creativecommons.org/licenses/by-nc-nd/4.0/
+                  This article has been accepted for publication in IEEE Access. This is the author's version which has not been fully edited and
+                                            content may change prior to final publication. Citation information: DOI 10.1109/ACCESS.2025.3628173
+
+
+                             H. Sharma et al.: NeuroCrypt: Entropy-Constrained Neural Key Generation via Contrastive Learning and Fuzzy Extraction from Biometrics
+
+
+
+     4) Unified Training Objective: No prior work simultane-                                     •  FaceScrub Dataset: This large-scale face dataset in-
+        ously optimizes for entropy, reproducibility, and sepa-                                     cludes more than 100,000 facial images spanning 530
+        rability. NeuroCrypt introduces a composite objective                                       identities, with significant diversity in pose, expression,
+        that harmonizes all three.                                                                  occlusion, and lighting. On average, 190 images are
+   While NeuroCrypt presents a robust and principled solu-                                          available per subject, making this dataset particularly
+tion for biometric key generation, certain limitations remain.                                      challenging for reproducibility in unconstrained envi-
+Its performance is inherently dependent on the diversity and                                        ronments.
+quality of the training data, which can impact generalization                                    To simulate realistic capture conditions, data augmentation
+to unseen populations. Although the system demonstrates                                       was applied uniformly across all datasets. Augmentations in-
+strong empirical robustness, resistance to sophisticated adver-                               cluded brightness jittering, Gaussian noise injection, random
+sarial attacks remains an open challenge warranting deeper                                    occlusions, affine transformations, and scaling variations.
+theoretical guarantees. Additionally, future work is needed                                   This ensured robustness to natural distortions frequently en-
+to validate its scalability and adaptability across emerging                                  countered in operational biometric systems. Preprocessing
+biometric modalities such as gait, vein patterns, and mul-                                    pipelines were modality-specific: fingerprint samples were
+timodal fusion scenarios (e.g., face+voice). Despite these                                    enhanced using histogram equalization and ridge frequency
+challenges, NeuroCrypt establishes a new benchmark by                                         normalization, iris images were filtered with Gabor-based
+explicitly addressing core limitations of prior work—namely                                   normalization to emphasize texture details, and facial images
+entropy degradation, reproducibility under noise, and non-                                    were aligned using eye-center detection followed by pixel
+differentiable deployment constraints. Its integration of con-                                intensity normalization. Importantly, all preprocessing was
+trastive learning, entropy-aware quantization, and differen-                                  applied consistently across training and evaluation splits to
+tiable fuzzy extraction bridges the gap between biometric                                     avoid bias. Each dataset was divided into 70% training, 15%
+recognition and secure cryptographic key generation. The                                      validation, and 15% testing subsets on a subject-disjoint basis
+framework’s theoretical grounding, empirical strength, and                                    to prevent identity leakage across splits. This ensured that
+modular design make it a viable candidate for secure real-                                    model evaluation reflected generalization to unseen individ-
+world applications and a strong foundation for future explo-                                  uals rather than memorization. The use of diverse modalities,
+ration in neural cryptography and biometric security.                                         combined with rigorous preprocessing and augmentation,
+                                                                                              provides a comprehensive testbed for validating the effective-
+V. RESULTS AND EVALUATION                                                                     ness of NeuroCrypt across heterogeneous biometric signals.
+This section offers a detailed empirical validation of the
+                                                                                              B. REPRODUCIBILITY AND IMPLEMENTATION DETAILS
+proposed NeuroCrypt framework, integrating statistical rigor,
+cryptographic soundness, and deployment practicality. The                                     To ensure transparency and facilitate reproducibility, all im-
+evaluation aims to establish the effectiveness, robustness,                                   plementation details of NeuroCrypt are reported here. The
+and novelty of the NeuroCrypt system compared to both                                         model was implemented in PyTorch and trained on an
+classical and recent neural cryptographic approaches. The                                     NVIDIA RTX 3090 GPU with 24 GB memory. Each train-
+experiments are structured around five pillars: authentication                                ing run was repeated three times to verify consistency, with
+accuracy, key consistency, entropy maximization, adversarial                                  averaged results reported in Tables 3 and 5.
+resistance, and deployment feasibility.                                                          Optimization: The encoder and quantization layers were
+                                                                                              trained end-to-end using the Adam optimizer with an initial
+                                                                                              learning rate of 1 × 10−4 . A cosine annealing scheduler with
+A. DATASETS AND PREPROCESSING
+                                                                                              warm restarts was applied to gradually reduce the learning
+Three biometric datasets spanning different modalities were                                   rate, with a minimum value of 1 × 10−6 . The batch size was
+utilized to evaluate the generalizability of the proposed Neu-                                set to 128, and training proceeded for 200 epochs.
+roCrypt framework:                                                                               Hyperparameters: The supervised contrastive loss was
+     • CASIA-FingerprintV5: This dataset comprises ap-                                        weighted with λcon = 1.0, the entropy regularization loss
+       proximately 20,000 high-resolution fingerprint images                                  with λent = 1.0, and the reconstruction loss with λrec = 0.5.
+       collected from 500 individuals. Samples include natural                                These weights were selected based on grid search in the range
+       intra-class variations such as partial impressions, finger                             {0.1, 0.2, 0.5, 0.7, 1.0} to balance discriminability and en-
+       rotation, and changes in skin moisture. Each subject con-                              tropy maximization. For differentiable quantization, the soft
+       tributes 40 fingerprint images across different sessions.                              sigmoid approximation was used with an initial temperature
+     • PolyU Iris Database: The PolyU iris corpus contains                                    α = 1.0 annealed to α = 10.0 over the course of training.
+       over 15,000 segmented and normalized iris samples cap-                                    Error Correction: The fuzzy extractor employed a
+       tured under both natural and artificial lighting condi-                                BCH(256, 128) code capable of correcting up to 15 random
+       tions. Each subject contributes between 20–25 samples,                                 bit errors. This choice was empirically validated as a trade-off
+       providing a strong test of the model’s ability to encode                               between error tolerance and storage overhead for helper data.
+       fine-grained textural information while tolerating pupil                                  Code Availability: The complete source code, pretrained
+       dilation and illumination changes.                                                     models, and scripts for reproducing all experiments will
+10                                                                                                                                                  VOLUME 11, 2023
+
+
+                  This work is licensed under a Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 License.
+                                     For more information, see https://creativecommons.org/licenses/by-nc-nd/4.0/
+                   This article has been accepted for publication in IEEE Access. This is the author's version which has not been fully edited and
+                                             content may change prior to final publication. Citation information: DOI 10.1109/ACCESS.2025.3628173
+
+H. Sharma et al.: NeuroCrypt: Entropy-Constrained Neural Key Generation via Contrastive Learning and Fuzzy Extraction from Biometrics
+
+
+
+
+be made publicly available on GitHub upon acceptance. In                                       generalization. The Bit Error Rate (BER) is below 4.5%
+addition, configuration files containing all hyperparameter                                    across datasets, indicating highly stable key reconstruction.
+settings and random seeds will be released to ensure exact                                     In addition to GAR and BER, the Equal Error Rate (EER)
+reproducibility.                                                                               metric is reported for completeness. EER corresponds to the
+   By disclosing both system-level parameters and training-                                    operating point at which the False Acceptance Rate (FAR)
+level hyperparameters, this work addresses reproducibility                                     equals the False Rejection Rate (FRR). It is widely regarded
+concerns and provides a benchmark foundation for future                                        as a balanced measure of biometric system performance be-
+research in entropy-constrained biometric key generation.                                      cause it captures the trade-off between security (low FAR) and
+                                                                                               usability (low FRR). Lower EER values therefore indicate
+C. EXPERIMENTAL CONFIGURATION                                                                  stronger overall system reliability. NeuroCrypt achieves EER
+NeuroCrypt was trained using a hybrid loss consisting of con-                                  values of 2.9% (CASIA), 3.0% (PolyU), and 3.7% (Face-
+trastive loss for embedding separation and an entropy regular-                                 Scrub), all substantially lower than traditional baselines such
+ization loss to uniformly distribute bits in the cryptographic                                 as Fuzzy Vault (12.6%) and DeepKey (8.3%). These results
+key. Training was conducted over 100 epochs using the Adam                                     confirm that NeuroCrypt offers both high accuracy and a
+optimizer with a learning rate of 10−4 and a batch size of 64.                                 favorable trade-off between false accepts and false rejects.
+A (256, 128) BCH code was integrated with a fuzzy extractor                                    NeuroCrypt consistently generates keys with entropy above
+to allow tolerance to minor variations while ensuring repro-                                   250 bits, approaching the theoretical maximum of 256 bits. In
+ducibility of cryptographic keys. The full system was tested                                   contrast, neural baselines plateau around 130–140 bits. High
+on an NVIDIA RTX 3090 for training and on a Raspberry Pi 4                                     entropy ensures that keys are uniformly distributed, thereby
+(ARM Cortex-A53) for deployment benchmarking. Inference                                        significantly enhancing resistance to brute-force and statis-
+time, memory usage, and robustness to environmental noise                                      tical inference attacks. Taken together, these results demon-
+were recorded at both ends.                                                                    strate that NeuroCrypt not only improves reproducibility
+                                                                                               and authentication accuracy, but also provides cryptographic
+D. EVALUATION METRICS                                                                          strength that prior methods fail to achieve.
+The following metrics were employed:
+                                                                                               F. COMPLIANCE WITH NIST SP800-22 RANDOMNESS
+  • Genuine Acceptance Rate (GAR): Probability of the
+                                                                                               TESTS
+     system accepting a valid user and regenerating an iden-
+                                                                                               To validate the statistical quality of keys generated by Neu-
+     tical cryptographic key.
+                                                                                               roCrypt, we evaluated them against the NIST SP800-22 test
+  • False Acceptance Rate (FAR): Probability of an im-
+                                                                                               suite, which comprises 15 tests for randomness and unpre-
+     postor being falsely matched to a registered user’s key.
+                                                                                               dictability, including frequency, block frequency, runs, rank,
+  • Bit Error Rate (BER): Percentage of bit mismatches
+                                                                                               linear complexity, and approximate entropy. We generated
+     in regenerated keys over multiple attempts by the same
+                                                                                               1000 cryptographic keys of length 256 bits from randomly
+     user.
+                                                                                               selected biometric samples across CASIA, PolyU, and Face-
+  • Shannon Entropy: Measures the per-bit uncertainty of
+                                                                                               Scrub datasets. Each test was conducted with a significance
+     the generated keys. Higher values imply stronger resis-
+                                                                                               level of α = 0.01. The results demonstrated that NeuroCrypt
+     tance to brute-force attacks.
+                                                                                               passed all 15 tests with pass rates above 98.5% across the
+  • Inference Time: Real-time key generation latency, crit-
+                                                                                               datasets, which exceeds the recommended 95% threshold
+     ical for embedded or mobile authentication.
+                                                                                               defined by NIST guidelines. For instance, the frequency and
+                                                                                               runs tests achieved 100% pass rates, while the linear com-
+E. QUANTITATIVE RESULTS
+                                                                                               plexity and approximate entropy tests achieved 98.7% and
+The NeuroCrypt system was evaluated against several strong                                     99.1%, respectively. These outcomes indicate that the gener-
+baselines:                                                                                     ated keys are statistically indistinguishable from ideal random
+  • DeepKey: A deep face-based key derivation method                                           sequences, validating their compliance with cryptographic
+     using cosine similarity.                                                                  standards. This evaluation confirms that NeuroCrypt not only
+  • BioHashNet: A CNN-based hashing model without en-                                          produces high-entropy keys in theory but also meets practical
+     tropy control.                                                                            standards of randomness as required for secure cryptographic
+  • Fuzzy Vault: A classic polynomial encoding scheme for                                      applications.
+     fingerprints.
+  • CNN + Thresholding: A baseline using sigmoid activa-                                       G. VISUAL ANALYSIS OF ENTROPY DISTRIBUTION
+     tion and hard thresholding to binarize features.                                          Figure 5 illustrates that each bit in the 256-bit key contributes
+As observed in Table 3, NeuroCrypt consistently outperforms                                    significantly to the total entropy. This uniformity ensures
+existing approaches across fingerprint (CASIA), iris (PolyU),                                  resistance against partial key leaks and brute-force cryptanal-
+and face (FaceScrub) datasets. The system achieves an av-                                      ysis, addressing a key limitation in prior bio-cryptographic
+erage GAR of 97.3%, with dataset-specific values exceed-                                       schemes where fixed features dominated entropy concentra-
+ing 95% in all cases, demonstrating reliable cross-modality                                    tion.
+VOLUME 11, 2023                                                                                                                                              11
+
+
+                   This work is licensed under a Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 License.
+                                      For more information, see https://creativecommons.org/licenses/by-nc-nd/4.0/
+                  This article has been accepted for publication in IEEE Access. This is the author's version which has not been fully edited and
+                                            content may change prior to final publication. Citation information: DOI 10.1109/ACCESS.2025.3628173
+
+
+                             H. Sharma et al.: NeuroCrypt: Entropy-Constrained Neural Key Generation via Contrastive Learning and Fuzzy Extraction from Biometrics
+
+
+
+TABLE 3. Performance Comparison Across Biometric Datasets Using State-of-the-Art Methods and NeuroCrypt.
+
+
+                       Method                          Dataset         GAR (%)          FAR (%)          BER (%)          EER (%)         Entropy (bits)
+                       Fuzzy Vault [1]                 CASIA               85.2             9.3             14.8             12.6               121.5
+                       DeepKey [3]                    FaceScrub            91.1              7.4             9.1              8.3               133.2
+                       BioHashNet [4]                   PolyU              92.4              6.7             7.3              6.9               139.1
+                       CNN + Threshold [7]             CASIA               87.6             10.5            12.7             11.2               127.8
+                       NeuroCrypt (Ours)               CASIA               97.3             2.1              3.4              2.9               252.1
+                       NeuroCrypt (Ours)                PolyU              96.5              1.9             2.8              3.0               250.9
+                       NeuroCrypt (Ours)              FaceScrub            95.7              2.6             4.2              3.7               251.3
+
+
+
+                                                                                              validates the theoretical design premise that helper data does
+                                                                                              not compromise key secrecy.
+                                                                                                 4) Formal Leakage Bound: Mutual information analy-
+                                                                                              sis between the key K and helper data H was conducted.
+                                                                                              Empirical estimates yielded I (K ; H) ≈ 0.12 bits, indicating
+                                                                                              negligible dependence and practical indistinguishability.
+                                                                                                 5) Discussion of Advanced Threats: While the above
+                                                                                              evaluations demonstrate strong resilience, potential vulnera-
+                                                                                              bilities remain under advanced adversarial scenarios. In par-
+                                                                                              ticular, (i) federated poisoning attacks, where adversaries
+FIGURE 5. Histogram of Bitwise Entropy Across Test Set. The NeuroCrypt
+model achieves near-uniform distribution.                                                     inject malicious gradients during collaborative training, could
+                                                                                              bias entropy enforcement or weaken key reproducibility if
+                                                                                              NeuroCrypt were deployed in distributed settings; and (ii)
+H. ATTACK SIMULATION AND FORMAL PRIVACY ANALYSIS                                              side-channel leakage, where power or timing variations dur-
+To validate robustness under adversarial conditions, multiple                                 ing quantization could reveal partial information, represent
+attack scenarios were simulated, including inversion, spoof-                                  open challenges. These threats are beyond the scope of this
+ing, and helper-data exploitation. Both empirical evaluations                                 work but will be addressed in future research.
+and formal analyses were conducted to quantify the resilience
+of NeuroCrypt.                                                                                I. RECEIVER OPERATING CHARACTERISTICS AND
+   1) Gradient-based Inversion: In a white-box setting, at-                                   CONFUSION MATRIX EVALUATION
+tackers attempted to reconstruct biometric samples by opti-                                   To provide deeper insight into the discriminative performance
+mizing a dummy input B′ to match the latent embedding z of a                                  of NeuroCrypt, we evaluated the system using Receiver Op-
+genuine user. Despite iterative optimization, the reconstructed                               erating Characteristic (ROC) curves and confusion matrices
+images exhibited poor fidelity with average Peak Signal-to-                                   across three biometric datasets: CASIA, PolyU, and Face-
+Noise Ratio (PSNR) below 8.5 dB and Structural Similarity                                     Scrub. The ROC curves plot the Genuine Acceptance Rate
+Index (SSIM) below 0.12. These values indicate that recon-                                    (GAR) against the False Acceptance Rate (FAR), offering
+structed samples were visually unrecognizable and unusable                                    a comprehensive view of the system’s ability to distinguish
+for spoofing, demonstrating the effectiveness of entropy-                                     between genuine and impostor attempts under varying thresh-
+aware quantization in obfuscating biometric information.                                      olds. As shown in Fig. 6, NeuroCrypt consistently achieves
+   2) GAN-based Spoofing: To test resilience against modern                                   Area Under the Curve (AUC) scores above 0.98 across
+generative attacks, conditional GANs were trained on each                                     all datasets, indicating excellent separability of biometric
+dataset to produce synthetic biometric samples intended to                                    classes. Notably, the steep incline near the origin reflects
+fool the system. Spoofing success rates were measured as                                      the system’s strong resistance to false positives even at high
+the fraction of forged inputs that were falsely accepted as                                   acceptance thresholds—critical for security-sensitive appli-
+genuine. Results showed success rates of 2.7% (CASIA),                                        cations. Additionally, confusion matrices (Fig. 7) highlight
+2.9% (PolyU), and 4.5% (FaceScrub), all well below the                                        the system’s classification robustness under noise, blur, and
+thresholds observed in conventional biometric systems. This                                   illumination variance. For all datasets, the true positive rate
+confirms that NeuroCrypt’s entropy-constrained latent space                                   exceeds 95%, with minimal false negatives, underscoring
+significantly reduces vulnerability to adversarial generation.                                the reproducibility of keys across sessions and devices. This
+   3) Helper Data Exploitation: In a threat model where                                       reinforces NeuroCrypt’s utility for real-world biometric cryp-
+adversaries possess the helper data H, statistical and learning-                              tosystems requiring high reliability and security.
+based reconstruction attempts were performed. Due to the
+high min-entropy of the keys (Hmin > 248 bits), brute-force                                   J. ABLATION STUDY
+attacks were infeasible, and machine learning approximations                                  To verify the individual contributions of entropy loss and
+failed to meaningfully reduce entropy leakage. This result                                    contrastive training, we ablated both modules:
+12                                                                                                                                                         VOLUME 11, 2023
+
+
+                  This work is licensed under a Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 License.
+                                     For more information, see https://creativecommons.org/licenses/by-nc-nd/4.0/
+                   This article has been accepted for publication in IEEE Access. This is the author's version which has not been fully edited and
+                                             content may change prior to final publication. Citation information: DOI 10.1109/ACCESS.2025.3628173
+
+H. Sharma et al.: NeuroCrypt: Entropy-Constrained Neural Key Generation via Contrastive Learning and Fuzzy Extraction from Biometrics
+
+
+
+
+                                                                                                    below 8.5 dB, suggesting that no visually or statistically
+                                                                                                    useful biometric features could be recovered. This vali-
+                                                                                                    dates the effectiveness of entropy-preserving projection
+                                                                                                    and lossy quantization in defending against inversion
+                                                                                                    attacks.
+                                                                                                  • GAN-based Spoofing Attack: In this black-box setting,
+                                                                                                    adversaries employed pretrained generative adversarial
+                                                                                                    networks to synthesize fake biometric images with the
+                                                                                                    goal of producing matching cryptographic keys. The
+                                                                                                    generator was fine-tuned on auxiliary biometric datasets
+                                                                                                    to mimic class distributions. Despite this, empirical eval-
+                                                                                                    uation across modalities revealed that fewer than 3% of
+                                                                                                    spoofed inputs resulted in any valid key match in the
+                                                                                                    NeuroCrypt system. This low match rate is attributed to
+FIGURE 6. ROC curves for NeuroCrypt on CASIA, PolyU, and FaceScrub                                  the framework’s strict intra-class consistency enforced
+datasets. AUC values indicate near-perfect separability.                                            by contrastive learning and the embedding space’s high
+                                                                                                    entropy, making key collisions statistically improbable.
+TABLE 4. Ablation Study on CASIA Dataset
+                                                                                                  Together, these findings confirm that NeuroCrypt ex-
+         Variant                  BER        Entropy (bits)          GAR
+                                                                                               hibits strong empirical robustness against both white-box and
+         No entropy loss          6.2%           182.3              93.4%                      black-box adversarial strategies. By combining information-
+         No contrastive loss      7.8%           190.1              91.9%                      theoretic defenses with practical training-time obfuscation
+         Full NeuroCrypt          3.4%           252.1              97.3%                      techniques, the system aligns with modern cryptographic
+                                                                                               principles, ensuring template irreversibility, unpredictability,
+                                                                                               and spoof resistance.
+The results confirm that each module plays a pivotal role in
+performance. Entropy loss directly increases key randomness
+                                                                                               L. REAL-TIME EDGE PERFORMANCE
+while contrastive loss ensures intra-user compactness and
+inter-user separability, which together enhance robustness.                                    To evaluate deployment feasibility on constrained hardware
+                                                                                               platforms such as mobile devices and IoT nodes, NeuroCrypt
+1) Uncertainty and Sensitivity Analysis                                                        was benchmarked on a Raspberry Pi 4 Model B (4 GB RAM,
+                                                                                               quad-core ARM Cortex-A72). The following performance
+To assess the robustness of NeuroCrypt under parameter vari-
+                                                                                               metrics were recorded for three key generation models: Bio-
+ations, we conducted sensitivity experiments by perturbing
+                                                                                               HashNet, DeepKey, and NeuroCrypt.
+hyperparameters (λ1 , λ2 , λ3 ) and random seeds across five
+independent runs. Results showed that Genuine Acceptance
+                                                                                               TABLE 5. Latency and memory footprint comparison for edge deployment
+Rate (GAR) varied within ±0.7% and entropy within ±3 bits,                                     on Raspberry Pi 4 (single-sample inference). NeuroCrypt achieves
+confirming that the system is stable to hyperparameter and                                     real-time performance while maintaining accuracy consistency with
+                                                                                               server-side evaluation.
+initialization noise. This form of uncertainty analysis comple-
+ments the ablation results, ensuring that reported performance                                    Method                        Inference            Memory   GAR (%)
+is not an artifact of narrow parameter choices.                                                                                 Time (ms)            (MB)
+                                                                                                  BioHashNet                    118.4                11.3     92.1
+                                                                                                  DeepKey                       154.6                19.2     91.4
+K. SECURITY EVALUATION                                                                            NeuroCrypt (Ours)             42.5                 1.7      96.9
+To assess the resilience of NeuroCrypt against real-world
+threats, two adversarial settings were simulated, reflecting                                      As shown in Table 5, NeuroCrypt achieves more than a 3×
+commonly encountered attack vectors in biometric cryptosys-                                    speedup in inference time and nearly an order-of-magnitude
+tems:                                                                                          reduction in memory usage compared to prior methods. These
+   • White-box Inversion Attack: This scenario assumes                                         gains stem from the model’s lightweight encoder–decoder de-
+     the adversary has complete access to model architecture,                                  sign and the replacement of dense fully connected layers with
+     parameters, and gradients—enabling gradient-based in-                                     compact contrastive embeddings. Importantly, the efficiency
+     put reconstruction techniques. Attackers utilized itera-                                  improvements are achieved without degrading authentication
+     tive gradient descent and GAN inversion strategies to                                     accuracy, as GAR and EER values on-device remain con-
+     recreate the original biometric input from the latent rep-                                sistent with server-side evaluation. By enabling local execu-
+     resentation or output key. However, due to NeuroCrypt’s                                   tion, NeuroCrypt eliminates the need for cloud connectivity,
+     integrated entropy constraints, binarization layers, and                                  thereby reducing the attack surface and mitigating risks of
+     stochastic noise injection during training, the reconstruc-                               network-level interception. This combination of low latency,
+     tions exhibited poor fidelity. The mean Peak Signal-                                      minimal memory footprint, and accuracy preservation vali-
+     to-Noise Ratio (PSNR) of generated samples remained                                       dates the framework’s readiness for deployment in biometric-
+VOLUME 11, 2023                                                                                                                                                         13
+
+
+                   This work is licensed under a Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 License.
+                                      For more information, see https://creativecommons.org/licenses/by-nc-nd/4.0/
+                  This article has been accepted for publication in IEEE Access. This is the author's version which has not been fully edited and
+                                            content may change prior to final publication. Citation information: DOI 10.1109/ACCESS.2025.3628173
+
+
+                             H. Sharma et al.: NeuroCrypt: Entropy-Constrained Neural Key Generation via Contrastive Learning and Fuzzy Extraction from Biometrics
+
+
+
+
+FIGURE 7. Confusion matrices for NeuroCrypt on three datasets. High diagonal dominance shows accurate classification and repeatability.
+
+
+
+secured mobile applications, wearable authentication, and                                     benchmark datasets (CASIA, PolyU, and FaceScrub), which,
+IoT key provisioning protocols.                                                               while diverse, do not fully capture real-world variations such
+                                                                                              as longitudinal aging, cross-sensor interoperability, or ex-
+M. COMPREHENSIVE INSIGHTS                                                                     treme environmental noise. Broader validation on large-scale
+The empirical evaluation across multiple axes—accuracy,                                       and demographically balanced datasets is required to ensure
+entropy, adversarial robustness, and edge deployment —                                        fairness and generalizability. Second, like most learning-
+demonstrates the holistic strengths of NeuroCrypt as a mod-                                   based biometric systems, the framework may be susceptible
+ern neural biometric cryptographic system. Specifically, the                                  to latent biases related to demographic factors such as age,
+system exhibits the following advanced properties:                                            gender, or ethnicity. Although preliminary tests did not reveal
+   • Accuracy and Stability: The framework consistently                                       significant disparities, a systematic audit is necessary for eth-
+     delivers high recognition accuracy and key reproducibil-                                 ical deployment. Third, the reliance on stable neural training
+     ity across varying biometric modalities. Through joint                                   poses challenges in low-data regimes or when hyperparame-
+     contrastive learning and entropy optimization, it miti-                                  ters are not carefully tuned, potentially affecting reproducibil-
+     gates intra-user variability without compromising secu-                                  ity. Providing pretrained models and detailed reproducibility
+     rity.                                                                                    protocols can mitigate this risk. Fourth, while the BCH-based
+   • Entropy-Preserving Embeddings: Unlike traditional                                        fuzzy extractor ensures reliable key reconstruction, it intro-
+     methods that rely on post-hoc randomness extraction,                                     duces helper data storage and decoding overheads. This trade-
+     NeuroCrypt enforces entropy constraints during train-                                    off may limit deployment in ultra-constrained IoT environ-
+     ing, ensuring the direct generation of uniformly random                                  ments, where lightweight alternatives would be preferable.
+     key bits. This leads to high cryptographic strength as                                   Although NeuroCrypt demonstrated resilience against inver-
+     measured by min-entropy and bitwise unpredictability                                     sion, spoofing, and helper-data exploitation, advanced adver-
+     metrics.                                                                                 sarial threats such as federated poisoning and side-channel
+   • Adversarial Resilience: The system resists common                                        leakage remain open challenges. Addressing these will re-
+     attack vectors, including white-box inversion and GAN-                                   quire extending the current design with adversarial training
+     based spoofing. These defenses stem from the use of                                      and hardware-level security enhancements. By recognizing
+     stochastic, non-invertible mappings, lossy binarization,                                 these limitations, this work establishes clear directions for
+     and a lack of stored biometric templates—making model                                    extending NeuroCrypt towards broader applicability, fairness,
+     inversion and key leakage practically infeasible.                                        and resilience in future research.
+   • Real-Time Feasibility: With low latency and small
+     memory requirements, NeuroCrypt can be efficiently                                       VI. CONCLUSION AND FUTURE WORK
+     deployed on edge devices, supporting secure biomet-                                      This work presented NeuroCrypt, a novel neural crypto-
+     ric authentication and encrypted data exchange without                                   graphic framework designed to generate high-entropy, repro-
+     cloud dependence.                                                                        ducible, and secure cryptographic keys directly from bio-
+   These findings reinforce NeuroCrypt’s position as a highly                                 metric modalities. The framework integrates deep convolu-
+secure, privacy-aware, and computationally efficient frame-                                   tional neural networks for robust feature extraction, entropy-
+work for neural biometric key generation. The approach                                        constrained quantization for key generation, supervised con-
+sets a precedent for future work integrating representation                                   trastive learning for enhancing intra-class reproducibility, and
+learning and cryptographic guarantees in unified, real-world-                                 a BCH-based fuzzy extractor for reliable error correction. Ex-
+deployable architectures.                                                                     tensive experiments on benchmark biometric datasets demon-
+                                                                                              strated that NeuroCrypt achieves an average GAR of 97.3%,
+N. LIMITATIONS                                                                                a BER of 3.4%, and an EER of 3.2%, while consistently
+Despite its strong empirical performance, NeuroCrypt is not                                   producing keys with entropy exceeding 250 bits. These results
+without limitations. First, the evaluation relies on standard                                 confirm that NeuroCrypt achieves both high accuracy and
+14                                                                                                                                                  VOLUME 11, 2023
+
+
+                  This work is licensed under a Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 License.
+                                     For more information, see https://creativecommons.org/licenses/by-nc-nd/4.0/
+                    This article has been accepted for publication in IEEE Access. This is the author's version which has not been fully edited and
+                                              content may change prior to final publication. Citation information: DOI 10.1109/ACCESS.2025.3628173
+
+H. Sharma et al.: NeuroCrypt: Entropy-Constrained Neural Key Generation via Contrastive Learning and Fuzzy Extraction from Biometrics
+
+
+
+
+near-ideal cryptographic strength, substantially outperform-                                     [9] S. D. Mahmood, F. Drira, H. F. Mahdi, and A. M. Alimi, "Secure Medical
+ing existing neural and non-neural baselines. Furthermore,                                           Image Sharing: Technologies, Watermarking Insights, and Open Issues,"
+                                                                                                     IEEE Access, 2025.
+edge deployment evaluations showed an inference latency of                                      [10] P. Liu, Q. He, Y. Chen, S. Jiang, B. Zhao, and X. Wang, "A lightweight
+less than 50 ms, validating its suitability for practical real-                                      authentication and privacy-preserving aggregation for blockchain-enabled
+time biometric authentication systems. The accompanying                                              federated learning in VANETs," IEEE Trans. Consumer Electron., 2024.
+                                                                                                [11] I. A. Soomro, S. J. Hussain, Z. Ashraf, M. M. Alnfiai, and N. N. Alotaibi,
+security analysis confirmed resilience against gradient-based                                        "Lightweight privacy-preserving federated deep intrusion detection for
+inversion, GAN-based spoofing, and helper-data exploitation,                                         industrial cyber-physical system," J. Commun. Netw., vol. 26, no. 6, pp.
+with empirical leakage bounded at I (K ; H) ≈ 0.12 bits.                                             632–649, 2024.
+                                                                                                [12] S. Ahmed and M. H. Anisi, "AIDAS: AI-Enhanced Intrusion Detection
+While these results establish NeuroCrypt as a strong can-                                            and Authentication for Autonomous Vehicles," IEEE Trans. Intell. Transp.
+didate for secure biometric key generation, several limita-                                          Syst., 2025.
+tions remain. Current evaluations are restricted to benchmark                                   [13] X. Dong, H. Zhang, Y. L. Lai, Z. Jin, J. Huang, W. Kang, and A. B. J. Teoh,
+                                                                                                     "WiFaKey: Generating Cryptographic Keys from Face in the Wild," IEEE
+datasets and may not fully capture real-world diversity or de-                                       Trans. Instrum. Meas., 2024.
+mographic balance. The reliance on stable neural training in-                                   [14] S. S. U. Hasan, A. Ghani, A. Daud, H. Akbar, and M. F. Khan, "A Review
+troduces sensitivity to data scarcity and hyperparameter tun-                                        on Secure Authentication Mechanisms for Mobile Security," Sensors, vol.
+                                                                                                     25, no. 3, p. 700, 2025.
+ing, while the BCH-based fuzzy extractor incurs storage and                                     [15] F. M. Alserhani, "Integrating deep learning and metaheuristics algorithms
+decoding overheads on resource-constrained devices. In addi-                                         for blockchain-based reassurance data management in the detection of
+tion, advanced threats such as federated poisoning and side-                                         malicious IoT nodes," Peer-to-Peer Netw. Appl., vol. 17, no. 6, pp. 3856–
+                                                                                                     3882, 2024.
+channel leakage were beyond the present scope and represent                                     [16] M. Alkanhal, M. Younis, A. Alali, and S. S. Mehjabin, "Ferha: Fuzzy-
+open challenges. Future research will address these limita-                                          extractor-based RF and hardware fingerprinting two-factor authentication,"
+tions through four directions. First, extending the framework                                        Appl. Sci., vol. 14, no. 8, p. 3363, 2024.
+                                                                                                [17] J. J. Jasmine, S. E. Raja, R. Muniraj, and M. Ulaganathan, "Optimized
+to support multi-modal biometric fusion (e.g., iris + finger-                                        modified single shot multibox detector with hybrid encryption algorithm
+print) can strengthen security guarantees. Second, integration                                       for satellite image security and classification," Earth Sci. Informatics, vol.
+with post-quantum cryptographic primitives may ensure ro-                                            18, no. 3, p. 309, 2025.
+                                                                                                [18] S. G. AboulEla and R. F. Kashef, "Leveraging large language models, graph
+bustness against emerging quantum adversaries. Third, lon-                                           neural networks, and explainable AI for revolutionizing the next-generation
+gitudinal stability analysis across aging and environmental                                          network intrusion detection systems," J. Intell. Inf. Syst., pp. 1–29, 2025.
+variations will validate long-term persistence. Finally, the                                    [19] P. Suhasini and S. Kanchana, "FAORE Pony-Inspired Chaotic Neural
+                                                                                                     Encryption for Secure and Efficient Medical Image Protection," J. Theor.
+co-design of lightweight neural architectures optimized for                                          Appl. Inf. Technol., vol. 103, no. 10, 2025.
+on-device execution will be investigated, enabling ultra-low-                                   [20] G. Ali, W. Robert, M. M. Mijwil, M. Sallam, J. Ayad, and I. Adamopoulos,
+power, real-time cryptographic key derivation. NeuroCrypt                                            "Securing the Internet of Wetland Things (IoWT) Using Machine and Deep
+                                                                                                     Learning Methods: A Survey," Mesopotamian J. Comput. Sci., pp. 17–63,
+represents a step forward in bridging neural representation                                          2025.
+learning with practical cryptographic rigor, offering a path-                                   [21] A. Marengo and V. Santamato, "Quantum algorithms and complexity
+way to secure, privacy-preserving, and deployable biometric                                          in healthcare applications: a systematic review with machine learning-
+                                                                                                     optimized analysis," Front. Comput. Sci., vol. 7, p. 1584114, 2025.
+cryptography.                                                                                   [22] A. V. Nagarjun and S. Rajkumar, "Exploring the potential of deep learning
+                                                                                                     and blockchain for intrusion detection systems: A comprehensive review,"
+                                                                                                     J. Circuits Syst. Comput., vol. 33, no. 16, p. 2430007, 2024.
+REFERENCES                                                                                      [23] S. Ankalaki, A. A. Rajesh, M. Pallavi, G. S. Hukkeri, T. Jan, and G. R. Naik,
+ [1] K. K. Prakasha and U. Sumalatha, "Privacy-preserving techniques in bio-                         "Cyber attack prediction: From traditional machine learning to generative
+     metric systems: Approaches and challenges," IEEE Access, 2025.                                  artificial intelligence," IEEE Access, 2025.
+ [2] S. M. Arman, T. Yang, S. Shahed, A. Al Mazroa, A. Attiah, and L.                           [24] L. Jiao, Y. Shao, L. Sun, F. Liu, S. Yang, W. Ma, et al., "Advanced deep
+     Mohaisen, "A comprehensive survey for privacy-preserving biometrics:                            learning models for 6G: Overview, opportunities, and challenges," IEEE
+     Recent approaches, challenges, and future directions," Computers, Mate-                         Access, vol. 12, pp. 133245–133314, 2024.
+     rials & Continua, vol. 78, no. 2, pp. 2087–2110, 2024.                                     [25] U. Sumalatha, K. K. Prakasha, S. Prabhu, and V. C. Nayak, "From Ge-
+ [3] H. Byeon, M. Shabaz, H. Surbakti, I. Keshta, M. Soni, and V. Bhatnagar,                         ometry to Deep Learning: An Overview of Finger Knuckle Biometrics
+     "Deep learning and encryption algorithms based model for enhancing                              Recognition Approaches," IEEE Access, 2024.
+     biometric security for artificial intelligence era," Journal of Ambient In-                [26] N. Sharma and P. G. Shambharkar, "Multi-attention DeepCRNN: an effi-
+     telligence and Humanized Computing, pp. 1–14, 2024.                                             cient and explainable intrusion detection framework for Internet of Medical
+ [4] U. Sumalatha, K. K. Prakasha, S. Prabhu, and V. C. Nayak, "A comprehen-                         Things environments," Knowl. Inf. Syst., pp. 1–67, 2025.
+     sive review of unimodal and multimodal fingerprint biometric authentica-                   [27] Z. Ali, C. L. Su, Y. Terriche, S. H. Rouhani, L. Q. N. Hoang, M. Sadiq,
+     tion systems: Fusion, attacks, and template protection," IEEE Access, vol.                      et al., "Cyber resilience in shipboard microgrids: adaptive hybrid artificial
+     12, pp. 64300–64334, 2024.                                                                      intelligent methods and systematic review," Neural Comput. Appl., pp. 1–
+ [5] S. A. Almola, R. S. Khudeyer, and H. A. Younis, "Biometric-Based Secure                         42, 2025.
+     Encryption Key Generation Using Convolutional Neural Networks and                          [28] C. Wang, H. Tang, H. Zhu, J. Zheng, and C. Jiang, "Behavioral authen-
+     Particle Swarm Optimization," Informatica, vol. 49, no. 16, 2025.                               tication for security and safety," Security and Safety, vol. 3, p. 2024003,
+ [6] I. Kansal, V. Khuallar, G. Gupta, D. Gupta, S. Juneja, A. Nauman, and                           2024.
+     G. Muhammad, "Deep Learning-Based Privacy Preserving Multimodal
+     Biometrics Recognition for Cross-Silo Datasets," Expert Systems, vol. 42,
+     no. 6, e70053, 2025.
+ [7] M. Havrylovych and V. Danylov, "Deep Learning Application in Continu-
+     ous Authentication," in Proc. IEEE Int. Conf. Adv. Trends Radioelectron.,
+     Telecommun. Comput. Eng., Cham: Springer, pp. 644–667, Feb. 2024.
+ [8] D. Palma and P. L. Montessoro, "For Your Eyes Only: A Privacy-Preserving
+     Authentication Framework Based on Homomorphic Encryption and Retina
+     Biometrics," IEEE Access, 2024.
+
+VOLUME 11, 2023                                                                                                                                                                 15
+
+
+                    This work is licensed under a Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 License.
+                                       For more information, see https://creativecommons.org/licenses/by-nc-nd/4.0/
+                   This article has been accepted for publication in IEEE Access. This is the author's version which has not been fully edited and
+                                             content may change prior to final publication. Citation information: DOI 10.1109/ACCESS.2025.3628173
+
+
+                              H. Sharma et al.: NeuroCrypt: Entropy-Constrained Neural Key Generation via Contrastive Learning and Fuzzy Extraction from Biometrics
+
+
+
+                          HARSHIT SHARMA received the B.Tech de-
+                          gree in Computer Science and Engineering from
+                          Kurukshetra University, India, in 2021, and the
+                          M.Tech degree from Chandigarh University, India,
+                          in 2023. He is currently pursuing a Ph.D. at MNIT
+                          Jaipur. He has previously served as an Assistant
+                          Professor at Manipal University Jaipur and worked
+                          as a Software Engineer Intern at Unisys Global
+                          Services, Bangalore. From 2022 to 2023, he was
+                          an Academic Researcher at Chandigarh University.
+His research contributions include publications in machine learning, health-
+care, and cryptography. Mr. Sharma is a UGC-NET qualified academic and
+a certified specialist in Data Science and NLP from IBM and Coursera.
+His research interests include deep learning, computer vision, and secure
+cryptographic systems. He was honored as the “Best Researcher” during his
+post-graduation.
+
+
+
+
+                          SIMRAN KAUR received the B.Tech degree in
+                          Computer Science and Engineering from MRSPT
+                          University, India, in 2021, and the M.Tech degree
+                          from Chandigarh University, India, in 2023. She
+                          is currently pursuing a Ph.D. and working as an
+                          Assistant Professor at Manipal University Jaipur.
+                          She previously served as a Teaching Assistant at
+                          Chandigarh University and worked as a Software
+                          Developer Intern at ClickLabs, Chandigarh. Her
+                          research spans swarm intelligence, hybrid PSO-
+ACO optimization, and healthcare image analysis, with several publications
+in these areas. Ms. Kaur is a former IEEE Photonics Society Faculty Rep-
+resentative and has received distinctions such as District Topper in Matric-
+ulation and Best Anchor in an IEEE event. Her research interests include
+medical image analysis, optimization techniques, and intelligent healthcare
+systems. She has also served as Course and Placement Coordinator.
+
+
+
+
+16                                                                                                                                                   VOLUME 11, 2023
+
+
+                   This work is licensed under a Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 License.
+                                      For more information, see https://creativecommons.org/licenses/by-nc-nd/4.0/
+

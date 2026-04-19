@@ -1,3 +1,24 @@
+"""
+NeuroCrypt training pipeline — paper-aligned implementation.
+
+Implements the full training procedure from Sharma et al. (IEEE Access, 2025):
+  L_total = λ1·L_entropy + λ2·L_rep + λ3·L_cls  (Eq. 8)
+
+Where:
+  L_entropy : Shannon entropy regularization (Eq. 5)
+  L_rep     : Supervised contrastive + triplet loss (Eq. 6)
+  L_cls     : Cross-entropy classification loss (Eq. 7)
+
+Plus stability loss and orthogonality regularizer from Section III-B-1.
+
+Training schedule (Section V-B):
+  - Adam optimizer, LR = 1e-4
+  - Cosine annealing with warm restarts, min_lr = 1e-6
+  - Batch size = 128 (64 for 4GB VRAM GPUs)
+  - 200 epochs
+  - Temperature α annealing: 1.0 → 10.0 over first 50 epochs
+"""
+
 import argparse
 import copy
 import csv
@@ -44,6 +65,58 @@ def set_seed(seed: int) -> None:
     torch.cuda.manual_seed_all(seed)
 
 
+# ---------------------------------------------------------------------------
+# Paper-aligned data augmentation (Section V-A)
+# ---------------------------------------------------------------------------
+
+def paper_augmentation_tensor(img: torch.Tensor, noise_std: float = 0.08) -> torch.Tensor:
+    """
+    Paper augmentation pipeline applied to a [C,H,W] tensor:
+      - Gaussian noise injection
+      - Random shift (translation)
+      - Random blur
+      - Random brightness/contrast jitter
+      - Random small occlusion patch
+    """
+    # Gaussian noise
+    noisy = img + noise_std * torch.randn_like(img)
+
+    # Random translation (shift)
+    if random.random() < 0.6:
+        noisy = torch.roll(noisy, shifts=random.randint(-3, 3), dims=1)
+        noisy = torch.roll(noisy, shifts=random.randint(-3, 3), dims=2)
+
+    # Random blur
+    if random.random() < 0.3:
+        noisy = F.avg_pool2d(noisy.unsqueeze(0), kernel_size=3, stride=1, padding=1).squeeze(0)
+
+    # Brightness jitter (paper: "brightness jittering")
+    if random.random() < 0.4:
+        brightness_factor = 1.0 + random.uniform(-0.15, 0.15)
+        noisy = noisy * brightness_factor
+
+    # Contrast jitter
+    if random.random() < 0.3:
+        mean_val = noisy.mean()
+        contrast_factor = 1.0 + random.uniform(-0.2, 0.2)
+        noisy = (noisy - mean_val) * contrast_factor + mean_val
+
+    # Random occlusion (paper: "random occlusions")
+    if random.random() < 0.2:
+        c, h, w = noisy.shape
+        oh = random.randint(4, max(5, h // 8))
+        ow = random.randint(4, max(5, w // 8))
+        y0 = random.randint(0, h - oh)
+        x0 = random.randint(0, w - ow)
+        noisy[:, y0:y0 + oh, x0:x0 + ow] = 0.0
+
+    # Random horizontal flip
+    if random.random() < 0.5:
+        noisy = torch.flip(noisy, dims=[2])
+
+    return torch.clamp(noisy, 0.0, 1.0)
+
+
 class SyntheticFingerprintDataset(Dataset):
     """
     Placeholder biometric dataset with per-user fingerprint-like textures.
@@ -56,11 +129,13 @@ class SyntheticFingerprintDataset(Dataset):
         samples_per_user: int = 12,
         image_size: int = 128,
         noise_std: float = 0.08,
+        augmentation: str = "paper",
     ):
         self.num_users = num_users
         self.samples_per_user = samples_per_user
         self.image_size = image_size
         self.noise_std = noise_std
+        self.augmentation = augmentation
 
         rng = np.random.default_rng(123)
         self.user_params = []
@@ -95,6 +170,9 @@ class SyntheticFingerprintDataset(Dataset):
         return img.unsqueeze(0)
 
     def _augment(self, clean: torch.Tensor) -> torch.Tensor:
+        if self.augmentation == "paper":
+            return paper_augmentation_tensor(clean, self.noise_std)
+        # Basic augmentation (legacy)
         noisy = clean + self.noise_std * torch.randn_like(clean)
         if random.random() < 0.6:
             noisy = torch.roll(noisy, shifts=random.randint(-2, 2), dims=1)
@@ -119,10 +197,17 @@ class SyntheticFingerprintDataset(Dataset):
 class FolderBiometricDataset(Dataset):
     """
     Expects: root/identity_name/image_files...
-    Useful as a FaceScrub-like placeholder with per-identity folders.
+    Works with LFW, FaceScrub, or any per-identity folder structure.
     """
 
-    def __init__(self, root: str, image_size: int = 128, grayscale: bool = True, noise_std: float = 0.05):
+    def __init__(
+        self,
+        root: str,
+        image_size: int = 128,
+        grayscale: bool = True,
+        noise_std: float = 0.05,
+        augmentation: str = "paper",
+    ):
         self.root = Path(root)
         if not self.root.exists():
             raise FileNotFoundError(f"Dataset root not found: {self.root}")
@@ -130,6 +215,7 @@ class FolderBiometricDataset(Dataset):
         self.image_size = image_size
         self.grayscale = grayscale
         self.noise_std = noise_std
+        self.augmentation = augmentation
 
         self.items: List[Tuple[Path, int]] = []
         class_dirs = [p for p in self.root.iterdir() if p.is_dir()]
@@ -167,6 +253,8 @@ class FolderBiometricDataset(Dataset):
         return (x - 0.5) / 0.5
 
     def _augment(self, x: torch.Tensor) -> torch.Tensor:
+        if self.augmentation == "paper":
+            return paper_augmentation_tensor(x, self.noise_std)
         y = x + self.noise_std * torch.randn_like(x)
         if random.random() < 0.5:
             y = torch.roll(y, shifts=random.randint(-2, 2), dims=1)
@@ -200,7 +288,12 @@ def split_train_eval(dataset: Dataset, eval_ratio: float, seed: int) -> Tuple[Su
     return Subset(dataset, train_idx), Subset(dataset, eval_idx)
 
 
+# ---------------------------------------------------------------------------
+# Loss functions — matching paper Eq. 5, 6, 7, 8
+# ---------------------------------------------------------------------------
+
 def supervised_contrastive_loss(embeddings: torch.Tensor, labels: torch.Tensor, temperature: float = 0.07) -> torch.Tensor:
+    """Paper Eq. 6 (contrastive component): SupCon loss."""
     z = F.normalize(embeddings, p=2, dim=1)
     logits = torch.matmul(z, z.T) / temperature
     logits = logits - logits.max(dim=1, keepdim=True).values.detach()
@@ -222,6 +315,7 @@ def supervised_contrastive_loss(embeddings: torch.Tensor, labels: torch.Tensor, 
 
 
 def batch_hard_triplet_loss(embeddings: torch.Tensor, labels: torch.Tensor, margin: float = 0.7) -> torch.Tensor:
+    """Paper Eq. 6 (triplet component): batch-hard mining."""
     distances = torch.cdist(embeddings, embeddings, p=2)
     losses = []
     for i in range(embeddings.size(0)):
@@ -239,13 +333,25 @@ def batch_hard_triplet_loss(embeddings: torch.Tensor, labels: torch.Tensor, marg
 
 
 def entropy_regularization(prob_bits: torch.Tensor, eps: float = 1e-6) -> torch.Tensor:
+    """
+    Paper Eq. 5: L_entropy = -1/N Σ H(Ki)
+
+    Encourages per-bit distributions to approximate uniformity.
+    Returns penalty value (lower is better entropy → higher loss when entropy is low).
+    """
     p = prob_bits.mean(dim=0).clamp(eps, 1.0 - eps)
     entropy = -(p * torch.log2(p) + (1.0 - p) * torch.log2(1.0 - p))
     return 1.0 - entropy.mean()
 
 
 def stability_loss(view_a_probs: torch.Tensor, view_b_probs: torch.Tensor) -> torch.Tensor:
+    """Intra-user key consistency: BCE between two augmented views."""
     return F.binary_cross_entropy(view_b_probs, view_a_probs.detach())
+
+
+def classification_loss(cls_logits: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
+    """Paper Eq. 7: L_cls = -Σ yi·log(ŷi), cross-entropy on identity classification."""
+    return F.cross_entropy(cls_logits, labels)
 
 
 def compute_eer(genuine_dist: np.ndarray, impostor_dist: np.ndarray, sweep_points: int = 400) -> Tuple[float, float]:
@@ -341,6 +447,7 @@ def evaluate_metrics(
 
 
 def build_dataset(args: argparse.Namespace) -> Dataset:
+    augmentation = getattr(args, "augmentation", "paper")
     if args.dataset == "folder":
         if not args.dataset_root:
             raise ValueError("--dataset-root is required when --dataset folder")
@@ -349,6 +456,7 @@ def build_dataset(args: argparse.Namespace) -> Dataset:
             image_size=args.image_size,
             grayscale=args.grayscale,
             noise_std=args.noise_std,
+            augmentation=augmentation,
         )
     else:
         dataset = SyntheticFingerprintDataset(
@@ -356,6 +464,7 @@ def build_dataset(args: argparse.Namespace) -> Dataset:
             samples_per_user=args.samples_per_user,
             image_size=args.image_size,
             noise_std=args.noise_std,
+            augmentation=augmentation,
         )
     return dataset
 
@@ -415,7 +524,7 @@ def save_training_plot(history: List[Dict[str, float]], output_dir: Path, run_na
     axes[1, 0].plot(epochs, entropy, label="Shannon Entropy", color="#0a9396")
     axes[1, 0].plot(epochs, min_entropy, label="Min-Entropy", color="#94d2bd")
     axes[1, 0].axhline(1.0, linestyle="--", linewidth=1.0, color="#001219")
-    axes[1, 0].set_title("Bit Entropy")
+    axes[1, 0].set_title("Bit Entropy (Paper Figure 3)")
     axes[1, 0].set_xlabel("Epoch")
     axes[1, 0].legend()
 
@@ -440,6 +549,18 @@ def train_once(args: argparse.Namespace, run_name: str, epochs: int) -> Dict:
     train_loader = DataLoader(train_set, batch_size=args.batch_size, shuffle=True, num_workers=0, drop_last=False)
     eval_loader = DataLoader(eval_set, batch_size=args.batch_size, shuffle=False, num_workers=0)
 
+    # Auto-detect num_classes from dataset
+    num_classes = getattr(args, "num_classes", 0)
+    cls_enabled = getattr(args, "lambda_cls", 0.0) > 0
+    if cls_enabled and num_classes <= 0:
+        if hasattr(dataset, "num_users"):
+            num_classes = dataset.num_users
+        else:
+            num_classes = 0
+            cls_enabled = False
+
+    quantization_mode = getattr(args, "quantization_mode", "tanh_paper")
+
     config = ModelConfig(
         image_size=args.image_size,
         in_channels=1 if args.grayscale else 3,
@@ -448,6 +569,13 @@ def train_once(args: argparse.Namespace, run_name: str, epochs: int) -> Dict:
         dropout=args.dropout,
         backbone=args.backbone,
         pretrained_backbone=args.pretrained_backbone,
+        quantization_mode=quantization_mode,
+        alpha_start=getattr(args, "alpha_start", 1.0),
+        alpha_end=getattr(args, "alpha_end", 10.0),
+        alpha_anneal_epochs=getattr(args, "alpha_anneal_epochs", 50),
+        num_classes=num_classes,
+        cls_head_enabled=cls_enabled,
+        ortho_reg_enabled=getattr(args, "lambda_ortho", 0.0) > 0,
     )
     model = NeuroCryptNet(config).to(device)
 
@@ -479,51 +607,80 @@ def train_once(args: argparse.Namespace, run_name: str, epochs: int) -> Dict:
 
     history: List[Dict[str, float]] = []
 
-    print("Starting NeuroCrypt training run")
+    lambda_cls = getattr(args, "lambda_cls", 0.0)
+    lambda_ortho = getattr(args, "lambda_ortho", 0.0)
+
+    param_count = sum(p.numel() for p in model.parameters() if p.requires_grad)
+    print("=" * 80)
+    print("NeuroCrypt Training — Paper-Aligned Pipeline")
+    print("=" * 80)
     print(f"Run: {run_name}")
     print(f"Device: {device}")
+    if device.type == "cuda":
+        gpu_name = torch.cuda.get_device_name(0)
+        vram_gb = torch.cuda.get_device_properties(0).total_mem / (1024**3)
+        print(f"GPU: {gpu_name} ({vram_gb:.1f} GB VRAM)")
     print(f"Dataset mode: {args.dataset}")
     print(f"Backbone: {args.backbone}, pretrained={args.pretrained_backbone}")
+    print(f"Quantization: {quantization_mode}")
     print(f"Train samples: {len(train_set)}, Eval samples: {len(eval_set)}")
+    print(f"Trainable parameters: {param_count:,}")
+    print(f"Loss weights: L_supcon={args.lambda_supcon}, L_triplet={args.lambda_triplet}, "
+          f"L_entropy={args.lambda_entropy}, L_stability={args.lambda_stability}, "
+          f"L_cls={lambda_cls}, L_ortho={lambda_ortho}")
+    print()
 
     for epoch in range(1, epochs + 1):
         model.train()
         epoch_loss = 0.0
         epoch_components = defaultdict(float)
 
-        if args.temp_anneal_epochs > 0:
-            progress = min(1.0, max(0.0, (epoch - 1) / float(args.temp_anneal_epochs)))
-            temperature_now = args.temperature + (args.temperature_end - args.temperature) * progress
-        else:
-            temperature_now = args.temperature
-
         for view_a, view_b, labels in train_loader:
             view_a = view_a.to(device)
             view_b = view_b.to(device)
             labels = labels.to(device)
 
-            out_a = model(view_a, temperature=temperature_now)
-            out_b = model(view_b, temperature=temperature_now)
+            out_a = model(view_a, epoch=epoch)
+            out_b = model(view_b, epoch=epoch)
 
             emb_join = torch.cat([out_a["embedding"], out_b["embedding"]], dim=0)
             labels_join = torch.cat([labels, labels], dim=0)
 
+            # L_rep (Eq. 6): contrastive + triplet
             loss_supcon = supervised_contrastive_loss(emb_join, labels_join, temperature=args.supcon_temp)
             loss_triplet = 0.5 * (
                 batch_hard_triplet_loss(out_a["embedding"], labels, margin=args.triplet_margin)
                 + batch_hard_triplet_loss(out_b["embedding"], labels, margin=args.triplet_margin)
             )
+
+            # L_entropy (Eq. 5)
             loss_entropy = 0.5 * (
                 entropy_regularization(out_a["prob_bits"]) + entropy_regularization(out_b["prob_bits"])
             )
+
+            # Stability loss
             loss_stab = stability_loss(out_a["prob_bits"], out_b["prob_bits"])
 
+            # Total loss: λ1·L_entropy + λ2·L_rep + stability  (Eq. 8 extended)
             loss = (
                 args.lambda_supcon * loss_supcon
                 + args.lambda_triplet * loss_triplet
                 + args.lambda_entropy * loss_entropy
                 + args.lambda_stability * loss_stab
             )
+
+            # L_cls (Eq. 7) — classification head
+            if cls_enabled and "cls_logits" in out_a:
+                cls_logits_join = torch.cat([out_a["cls_logits"], out_b["cls_logits"]], dim=0)
+                loss_cls = classification_loss(cls_logits_join, labels_join)
+                loss = loss + lambda_cls * loss_cls
+                epoch_components["cls"] += loss_cls.item()
+
+            # R_ortho (Section III-B-1)
+            if lambda_ortho > 0 and config.ortho_reg_enabled:
+                loss_ortho = model.orthogonality_loss()
+                loss = loss + lambda_ortho * loss_ortho
+                epoch_components["ortho"] += loss_ortho.item()
 
             optimizer.zero_grad()
             loss.backward()
@@ -557,14 +714,19 @@ def train_once(args: argparse.Namespace, run_name: str, epochs: int) -> Dict:
         lr_now = float(optimizer.param_groups[0]["lr"])
         denom = max(1, len(train_loader))
 
+        # Track alpha if using paper mode
+        alpha_now = model.compute_alpha(epoch) if quantization_mode == "tanh_paper" else 0.0
+
         row = {
             "epoch": epoch,
             "train_loss": epoch_loss / denom,
-            "temperature": temperature_now,
+            "alpha": alpha_now,
             "loss_supcon": epoch_components["supcon"] / denom,
             "loss_triplet": epoch_components["triplet"] / denom,
             "loss_entropy": epoch_components["entropy"] / denom,
             "loss_stability": epoch_components["stability"] / denom,
+            "loss_cls": epoch_components.get("cls", 0.0) / denom,
+            "loss_ortho": epoch_components.get("ortho", 0.0) / denom,
             "objective": objective,
             "lr": lr_now,
         }
@@ -575,7 +737,7 @@ def train_once(args: argparse.Namespace, run_name: str, epochs: int) -> Dict:
             f"Epoch {epoch:03d} | loss={row['train_loss']:.4f} "
             f"| Lsup={row['loss_supcon']:.4f} | Ltri={row['loss_triplet']:.4f} "
             f"| Lent={row['loss_entropy']:.4f} | Lstab={row['loss_stability']:.4f} "
-            f"| T={temperature_now:.3f} | lr={lr_now:.2e}"
+            f"| Lcls={row['loss_cls']:.4f} | alpha={alpha_now:.2f} | lr={lr_now:.2e}"
         )
         print(
             f"            metrics: stability={metrics['key_stability']:.4f} entropy={metrics['bit_entropy']:.4f} "
@@ -663,7 +825,6 @@ def sampled_tuning_configs(base_args: argparse.Namespace, trials: int) -> List[D
 
     lr_space = [3e-4, 6e-4, 1e-3, 1.5e-3, 2e-3]
     dropout_space = [0.15, 0.2, 0.25, 0.3]
-    temp_space = [0.75, 0.85, 1.0]
     supcon_temp_space = [0.05, 0.07, 0.1]
     margin_space = [0.5, 0.7, 0.9]
     lambda_sup_space = [0.8, 1.0, 1.2]
@@ -676,7 +837,6 @@ def sampled_tuning_configs(base_args: argparse.Namespace, trials: int) -> List[D
         cfg = {
             "lr": rng.choice(lr_space),
             "dropout": rng.choice(dropout_space),
-            "temperature": rng.choice(temp_space),
             "supcon_temp": rng.choice(supcon_temp_space),
             "triplet_margin": rng.choice(margin_space),
             "lambda_supcon": rng.choice(lambda_sup_space),
@@ -764,20 +924,27 @@ def run_auto_tune_and_train(args: argparse.Namespace) -> Dict:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="NeuroCrypt training with early stopping and auto-tuning")
+    parser = argparse.ArgumentParser(
+        description="NeuroCrypt training with paper-aligned losses and quantization"
+    )
 
+    # Dataset
     parser.add_argument("--dataset", type=str, default="synthetic", choices=["synthetic", "folder"])
     parser.add_argument("--dataset-root", type=str, default="")
     parser.add_argument("--grayscale", action="store_true", help="Use grayscale preprocessing")
+    parser.add_argument("--augmentation", type=str, default="paper", choices=["basic", "paper"],
+                        help="Augmentation level: 'basic' (legacy) or 'paper' (full augmentation)")
 
-    parser.add_argument("--epochs", type=int, default=20)
+    # Training
+    parser.add_argument("--epochs", type=int, default=200)
     parser.add_argument("--batch-size", type=int, default=64)
-    parser.add_argument("--lr", type=float, default=1.0e-3)
+    parser.add_argument("--lr", type=float, default=1.0e-4)
     parser.add_argument("--weight-decay", type=float, default=1.0e-4)
     parser.add_argument("--seed", type=int, default=13)
 
+    # Architecture
     parser.add_argument("--image-size", type=int, default=128)
-    parser.add_argument("--embedding-dim", type=int, default=384)
+    parser.add_argument("--embedding-dim", type=int, default=256)
     parser.add_argument("--key-bits", type=int, default=256)
     parser.add_argument("--dropout", type=float, default=0.25)
     parser.add_argument(
@@ -788,43 +955,65 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--pretrained-backbone", action="store_true")
 
+    # Quantization (paper Section III-B)
+    parser.add_argument("--quantization-mode", type=str, default="tanh_paper",
+                        choices=["ste", "tanh_paper"],
+                        help="Quantization: 'ste' (original) or 'tanh_paper' (paper-exact)")
+    parser.add_argument("--alpha-start", type=float, default=1.0)
+    parser.add_argument("--alpha-end", type=float, default=10.0)
+    parser.add_argument("--alpha-anneal-epochs", type=int, default=50)
+
+    # Temperature (for STE mode backward compat)
     parser.add_argument("--temperature", type=float, default=0.85)
     parser.add_argument("--temperature-end", type=float, default=0.85)
     parser.add_argument("--temp-anneal-epochs", type=int, default=0)
-    parser.add_argument("--supcon-temp", type=float, default=0.07)
-    parser.add_argument("--triplet-margin", type=float, default=0.7)
-    parser.add_argument("--noise-std", type=float, default=0.08)
 
+    # Loss coefficients (paper Eq. 8: λ1=1.0, λ2=1.0, λ3=0.5)
+    parser.add_argument("--supcon-temp", type=float, default=0.1)
+    parser.add_argument("--triplet-margin", type=float, default=0.5)
+    parser.add_argument("--noise-std", type=float, default=0.08)
+    parser.add_argument("--lambda-supcon", type=float, default=1.0)
+    parser.add_argument("--lambda-triplet", type=float, default=0.5)
+    parser.add_argument("--lambda-entropy", type=float, default=1.0)
+    parser.add_argument("--lambda-stability", type=float, default=0.5)
+    parser.add_argument("--lambda-cls", type=float, default=0.5,
+                        help="Paper λ3: classification loss weight (0 to disable)")
+    parser.add_argument("--lambda-ortho", type=float, default=0.01,
+                        help="Orthogonality regularizer weight (Section III-B-1)")
+    parser.add_argument("--num-classes", type=int, default=0,
+                        help="Number of identity classes (0 = auto-detect from dataset)")
+
+    # Synthetic dataset
     parser.add_argument("--num-users", type=int, default=40)
     parser.add_argument("--samples-per-user", type=int, default=12)
     parser.add_argument("--eval-ratio", type=float, default=0.2)
 
-    parser.add_argument("--lambda-supcon", type=float, default=1.0)
-    parser.add_argument("--lambda-triplet", type=float, default=0.6)
-    parser.add_argument("--lambda-entropy", type=float, default=0.8)
-    parser.add_argument("--lambda-stability", type=float, default=1.1)
-
+    # Evaluation
     parser.add_argument("--accept-threshold", type=float, default=0.18)
     parser.add_argument("--eval-impostor-pairs", type=int, default=2500)
-
     parser.add_argument("--target-entropy", type=float, default=0.9)
     parser.add_argument("--objective-entropy-weight", type=float, default=0.25)
 
-    parser.add_argument("--scheduler", type=str, default="plateau", choices=["plateau", "cosine_restart"])
+    # LR scheduler
+    parser.add_argument("--scheduler", type=str, default="cosine_restart",
+                        choices=["plateau", "cosine_restart"])
     parser.add_argument("--lr-decay", type=float, default=0.5)
     parser.add_argument("--lr-patience", type=int, default=3)
-    parser.add_argument("--min-lr", type=float, default=1.0e-5)
+    parser.add_argument("--min-lr", type=float, default=1.0e-6)
     parser.add_argument("--cosine-t0", type=int, default=10)
     parser.add_argument("--cosine-tmult", type=int, default=2)
 
+    # Early stopping
     parser.add_argument("--early-stopping", action="store_true")
     parser.add_argument("--early-patience", type=int, default=6)
     parser.add_argument("--early-min-delta", type=float, default=1.0e-4)
 
+    # Auto-tuning
     parser.add_argument("--auto-tune-trials", type=int, default=0)
     parser.add_argument("--auto-tune-epochs", type=int, default=8)
     parser.add_argument("--final-epochs", type=int, default=24)
 
+    # Output
     parser.add_argument("--output-dir", type=str, default="outputs")
     parser.add_argument("--run-name", type=str, default="neurocrypt_single_run")
     parser.add_argument("--skip-default-checkpoint", action="store_true")
